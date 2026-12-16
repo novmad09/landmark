@@ -1017,6 +1017,19 @@ async function loginNudge() { if (!window.Cloud.ready || window.Cloud.signedIn()
     if (DEV) { cfg.testMode = !cfg.testMode; LS.set('lm-test', cfg.testMode); if (!screens.me.hidden) renderMe(); mapS.refresh(); toast(cfg.testMode ? '테스트 모드 켜짐' : '테스트 모드 꺼짐'); return; } /* 이미 문을 연 폰은 10번 누를 때마다 켜고 끈다 */
     const code = await ask({ title: '테스트 메뉴', input: '암호', value: '', yes: '확인', no: '취소' }); if (!code) return; if (devHash(code) !== cfg.devKey) { toast('암호가 맞지 않아요'); return; }
     DEV = true; localStorage.setItem('lm-dev', 'true'); cfg.testMode = true; LS.set('lm-test', true); if (!screens.me.hidden) renderMe(); mapS.refresh(); toast('테스트 모드 켜짐 · 내 정보에서 끌 수 있어요'); }); }
+/* 업데이트 확인(앱만. 웹은 저절로 새 버전을 받는다). 서버의 app-version.json 에 적힌 min 보다 낮으면 화면을 막고 스토어로 보내고,
+   latest 보다 낮으면 버전마다 한 번만 권한다. 인터넷이 없거나 파일을 못 읽으면 아무것도 하지 않는다(앱을 막지 않는다) */
+const verCmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0 ? -1 : 1; } return 0; };
+let updAt = 0;
+async function checkUpdate() { if (!isNative || !cfg.updateUrl || Date.now() - updAt < 600000) return; updAt = Date.now();
+  let v; try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 7000); const r = await fetch(cfg.updateUrl + '?t=' + Date.now(), { cache: 'no-store', signal: ac.signal }); clearTimeout(tm); if (!r.ok) return; v = await r.json(); } catch (e) { updAt = 0; return; }
+  if (!v || !/^\d+(\.\d+)*$/.test(v.min || '') ) return; const note = typeof v.note === 'string' ? v.note.slice(0, 200) : '';
+  if (verCmp(cfg.version, v.min) < 0) { if (document.querySelector('.upd')) return; const el = document.createElement('div'); el.className = 'upd';
+    el.innerHTML = `<div class="box"><div class="ic">랜</div><h2>새 버전으로 업데이트해 주세요</h2><p>${esc(note || '더 안정적으로 쓰실 수 있게 고쳤어요. 업데이트한 뒤 이어서 쓸 수 있어요. 도장과 기록은 그대로 남아요.')}</p><a class="btn primary" href="${esc(cfg.storeUrl)}" target="_blank" rel="noopener">업데이트하기</a><p class="v">지금 ${esc(cfg.version)} · 필요한 버전 ${esc(v.min)} 이상</p></div>`;
+    document.body.appendChild(el); return; }
+  if (/^\d+(\.\d+)*$/.test(v.latest || '') && verCmp(cfg.version, v.latest) < 0 && LS.get('lm-updask', '') !== v.latest && !document.querySelector('.login,.onb,.upd')) { LS.set('lm-updask', v.latest);
+    if (await ask({ title: '새 버전이 나왔어요', text: note || '업데이트하면 더 편하게 쓸 수 있어요.', yes: '업데이트', no: '나중에' })) { const l = document.createElement('a'); l.href = cfg.storeUrl; l.target = '_blank'; l.rel = 'noopener'; document.body.appendChild(l); l.click(); l.remove(); } } }
+setTimeout(() => checkUpdate().catch(() => {}), 1500); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate().catch(() => {}); });
 setTimeout(() => loginNudge().catch(() => {}), 5000);
 setTimeout(() => checkFound().catch(() => {}), 6000); document.addEventListener('cloud-auth', () => setTimeout(() => checkFound().catch(() => {}), 3000));
 })();
