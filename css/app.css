@@ -878,3 +878,5 @@ div.pk{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radiu
 #scrMe .me-card{margin-top:12px}
 
 .empty.cta p{white-space:pre-line}
+
+.row2.one{grid-template-columns:1fr}
