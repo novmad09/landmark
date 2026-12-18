@@ -180,11 +180,11 @@ function pickLogin() {
   const list = ((window.APP_CONFIG || {}).logins || ['google']).filter(k => LOGINS[k] && k !== 'email');
   const start = async k => { toast(`${LOGINS[k].name} 로그인 화면으로 이동해요`); try { const r = await window.Cloud.signIn(LOGINS[k].id || k); if (r && r.error) toast('로그인을 시작하지 못했어요'); } catch (e) { toast('로그인을 시작하지 못했어요'); } };
   const el = document.createElement('div'); el.className = 'login loginpick';
-  el.innerHTML = `<div class="box"><h2>로그인</h2><p>기록을 서버에 보관해요. 폰을 바꿔도 남아요.</p>${list.map(k => `<button class="btn ${LOGINS[k].cls}" type="button" data-k="${k}">${LOGINS[k].name}로 계속하기</button>`).join('')}<button class="btn ghost" id="no" type="button">나중에</button><button class="emlink" id="em" type="button">이메일로 로그인</button></div>`;
+  el.innerHTML = `<div class="box"><h2>로그인</h2><p>기록을 서버에 보관해요. 폰을 바꿔도 남아요.</p>${list.map(k => `<button class="btn ${LOGINS[k].cls}" type="button" data-k="${k}">${LOGINS[k].name}로 계속하기</button>`).join('')}<button class="btn ghost" id="no" type="button">나중에</button>${DEV ? '<button class="emlink" id="em" type="button">이메일로 로그인</button>' : ''}</div>`;
   document.getElementById('app').appendChild(el);
   el.onclick = e => { if (e.target === el) el.remove(); };
   el.querySelector('#no').onclick = () => el.remove();
-  el.querySelector('#em').onclick = () => { el.remove(); emailLogin(); };
+  { const em = el.querySelector('#em'); if (em) em.onclick = () => { el.remove(); emailLogin(); }; } /* 이메일 로그인(심사 계정용)은 숨은 문을 연 폰에서만 보인다 */
   el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { el.remove(); start(b.dataset.k); });
 }
 /* 이메일 로그인: 가입은 받지 않는다. 서버에 미리 만들어 둔 계정(스토어 심사용)으로만 들어온다 */
@@ -211,7 +211,7 @@ function requireLogin(opts) {
     const el = document.createElement('div'); el.className = 'login';
     el.innerHTML = `<div class="box"><h2>이름을 정해 주세요</h2><p>올린 사진과 가이드에 이 이름이 보여요. 나중에 내 정보에서 바꿀 수 있어요.</p><input id="nick" type="text" maxlength="14" placeholder="예: 여행하는 김씨" autocomplete="nickname" value="${esc(u.nickname || '')}"><button class="btn primary" id="go" type="button">이 이름으로 올리기</button><button class="btn ghost" id="no" type="button">취소</button></div>`;
     document.getElementById('app').appendChild(el); const inp = el.querySelector('#nick');
-    const go = () => { const c = window.Store.Safety.cleanName(inp.value.trim().slice(0, 14)); if (!c) { toast('쓸 수 없는 이름이에요'); inp.focus(); return; } const nu = { ...u, nickname: c }; LS.set('lm-user', nu); store.user = nu; LS.set('lm-named', true); el.remove(); try { if (window.Cloud.signedIn()) window.Cloud.sync(); } catch (e) {} res(true); };
+    const go = async () => { const c = window.Store.Safety.cleanName(inp.value.trim().slice(0, 14)); if (!c) { toast('쓸 수 없는 이름이에요'); inp.focus(); return; } { const f = await window.Cloud.nameFree(c); if (f !== 'ok') { toast(f === 'taken' ? '이미 다른 분이 쓰는 이름이에요. 다른 이름으로 정해 주세요' : '쓸 수 없는 이름이에요'); inp.focus(); return; } } const nu = { ...u, nickname: c }; LS.set('lm-user', nu); store.user = nu; LS.set('lm-named', true); el.remove(); try { if (window.Cloud.signedIn()) window.Cloud.sync(); } catch (e) {} res(true); };
     el.querySelector('#go').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); }; el.querySelector('#no').onclick = () => { el.remove(); res(false); }; });
   return new Promise(async res => {
     if (store.getUser()) return res(await askName());
@@ -834,7 +834,7 @@ function renderMe() {
   const sidos = Object.keys(window.SIDO_CENTER).map(sd => { const ps = L.filter(p => p.sido === sd); return { sd, d: ps.filter(p => stamps[p.id]).length, n: ps.length }; }).filter(x => x.d).sort((a, b) => b.d / b.n - a.d / a.n);
   const bar = (label, d, n) => `<div class="prow"><span>${label}</span><div class="pbar"><i style="width:${n ? d / n * 100 : 0}%"></i></div><b>${d}/${n}</b></div>`;
   $('#meCard').innerHTML = u
-    ? `<div class="me-head"><button type="button" class="avatar" id="meAvatar" aria-label="캐릭터 (준비 중)">${ICON.palace}</button><div class="me-id"><h2><button type="button" id="meName" aria-label="이름 바꾸기">${esc(u.nickname)} <small>✎</small></button></h2><button type="button" class="bio" id="meBio">🎯 ${esc(bio) || '내 목표를 적어 보세요'}</button></div></div>
+    ? `<div class="me-head"><button type="button" class="avatar${LS.get('lm-avatar', '') ? ' emo' : ''}" id="meAvatar" aria-label="캐릭터 고르기">${LS.get('lm-avatar', '') || ICON.palace}</button><div class="me-id"><h2><button type="button" id="meName" aria-label="이름 바꾸기">${esc(u.nickname)} <small>✎</small></button></h2><button type="button" class="bio" id="meBio">🎯 ${esc(bio) || '내 목표를 적어 보세요'}</button></div></div>
       ${titles.length ? `<div class="titles">${titles.map(t => `<span>🏅 ${t} 완성</span>`).join('')}</div>` : ''}
       <div class="stat3"><div><b>${Object.keys(allSeen()).length}</b><span>다녀온 곳</span></div><div><b>${new Set(Object.keys(allSeen()).map(k => (byId(k) || {}).sido).filter(Boolean)).size}</b><span>다녀온 시·도</span></div><div><b>${photos + window.Memory.count()}</b><span>사진</span></div></div>
       <div class="jump2 four"><button type="button" id="meTrips"><b>${tripN}</b><span>여행</span></button><button type="button" id="mePlans"><b>${planN}</b><span>계획</span></button><button type="button" id="meGuides"><b>${guideN}</b><span>가이드</span></button><button type="button" id="meBadges"><b>${got}</b><span>뱃지</span></button></div>
@@ -851,7 +851,7 @@ function renderMe() {
       <div class="legal"><a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a> · <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a> · <a href="legal/delete.html" target="_blank" rel="noopener">삭제 안내</a><span class="ver" id="meVer">v${cfg.version || '0'}${cfg.testMode ? ' · 테스트' : ''}</span></div>
       <div class="row2${store.mode === 'local' ? ' one' : ''}">${store.mode === 'local' ? '' : '<button class="btn ghost" id="out" type="button">로그아웃</button>'}<button class="btn ghost danger" id="wipe" type="button">${window.Cloud.signedIn() ? '탈퇴 · 기록 삭제' : '기록 삭제'}</button></div>${credit}`
     : `<h2>${store.mode === 'local' ? '반가워요!' : '로그인해 주세요'}</h2><p class="note">${store.mode === 'local' ? '이름은 사진이나 가이드를 처음 올릴 때 정해요. 지금 정해도 돼요.' : '도장을 찍으려면 로그인이 필요해요.'}</p><button class="btn primary" id="in" type="button">${store.mode === 'local' ? '이름 정하기' : '로그인'}</button><button type="button" class="recentb" id="meBadges2"><span class="rb-t">뱃지 ${badges.length}개 보기 ›</span></button><div class="melist">${window.Cloud.ready ? `<button type="button" class="meCloud"><span>☁️ ${window.Cloud.signedIn() ? `${loginName(window.Cloud.provider())} 계정 연결됨` : '로그인'}</span><small>${window.Cloud.signedIn() ? `${window.Cloud.email() ? esc(window.Cloud.email()) + ' · ' : ''}기록이 서버에 보관돼요` : '기록을 서버에 보관해요. 폰을 바꿔도 남아요'}</small></button>` : ''}${cfg.memory ? `<button type="button" id="meMem"><span>📷 사진첩에서 다녀온 곳 찾기</span><small>${window.Memory.count() ? `사진 ${window.Memory.count()}장 · 명소 ${Object.keys(window.Memory.places()).length}곳` : '지난 여행 사진으로 다녀온 곳을 찾아요'}</small></button>` : ''}</div>${window.Memory.count() ? '<button class="btn ghost danger small" id="wipe" type="button">기록 모두 삭제</button>' : ''}<div class="legal"><a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a> · <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></div>${credit}`;
-  const rename = async () => { const u = store.getUser(); const n = await ask({ title: '이름 바꾸기', input: '새 이름', value: u ? u.nickname : '', yes: '바꾸기', no: '취소' }); if (!n) return; const c = window.Store.Safety.cleanName(n.trim().slice(0, 14)); if (!c) { toast('쓸 수 없는 이름이에요'); return; } LS.set('lm-user', { ...u, nickname: c }); store.user = { ...u, nickname: c }; LS.set('lm-named', true); renderMe(); toast('이름을 바꿨어요'); try { if (window.Cloud.signedIn()) window.Cloud.sync(); } catch (e) {} };
+  const rename = async () => { const u = store.getUser(); const n = await ask({ title: '이름 바꾸기', input: '새 이름', value: u ? u.nickname : '', yes: '바꾸기', no: '취소' }); if (!n) return; const c = window.Store.Safety.cleanName(n.trim().slice(0, 14)); if (!c) { toast('쓸 수 없는 이름이에요'); return; } if (!u || c !== u.nickname) { const f = await window.Cloud.nameFree(c); if (f !== 'ok') { toast(f === 'taken' ? '이미 다른 분이 쓰는 이름이에요. 다른 이름으로 정해 주세요' : '쓸 수 없는 이름이에요'); return; } } LS.set('lm-user', { ...u, nickname: c }); store.user = { ...u, nickname: c }; LS.set('lm-named', true); renderMe(); toast('이름을 바꿨어요'); try { if (window.Cloud.signedIn()) window.Cloud.sync(); } catch (e) {} };
   const nm = $('#meName'); if (nm) nm.onclick = rename;
   const out = $('#out'); if (out) out.onclick = async () => { if (store.mode === 'local') return rename(); await store.signOut(); renderMe(); mapS.refresh(); toast('로그아웃했어요'); };
   const inb = $('#in'); if (inb) inb.onclick = async () => { await requireLogin(); renderMe(); };
@@ -861,7 +861,11 @@ function renderMe() {
   const mg = $('#meGuides'); if (mg) mg.onclick = () => { G.tab = 'mine'; G.mineKind = 'mine'; showTab('guide'); };
   ['meBadges', 'meBadges2'].forEach(id => { const b = $('#' + id); if (b) b.onclick = openBadges; });
   const mb = $('#meBio'); if (mb) mb.onclick = async () => { const n = await ask({ title: '내 목표', input: '예: 올해 100대 명산 10곳', value: bio, yes: '저장', no: '취소' }); if (n !== null && n !== false) { LS.set('lm-bio', n); renderMe(); } };
-  const av = $('#meAvatar'); if (av) av.onclick = () => toast('캐릭터는 곧 꾸밀 수 있어요');
+  const av = $('#meAvatar'); if (av) av.onclick = () => { const Z = [['🐭', '쥐'], ['🐮', '소'], ['🐯', '호랑이'], ['🐰', '토끼'], ['🐲', '용'], ['🐍', '뱀'], ['🐴', '말'], ['🐑', '양'], ['🐵', '원숭이'], ['🐔', '닭'], ['🐶', '개'], ['🐷', '돼지']], cur = LS.get('lm-avatar', '');
+    const el = document.createElement('div'); el.className = 'login'; el.innerHTML = `<div class="box"><h2>캐릭터 고르기</h2><p>내 정보에 보이는 캐릭터예요. 열두 띠 가운데 골라 보세요.</p><div class="zgrid">${Z.map(([e, n]) => `<button type="button" data-z="${e}" aria-pressed="${cur === e}"><span>${e}</span>${n}</button>`).join('')}</div><button class="btn ghost" id="zNone" type="button">${cur ? '기본 그림으로' : '닫기'}</button></div>`;
+    document.getElementById('app').appendChild(el); el.onclick = e => { if (e.target === el) el.remove(); };
+    el.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { LS.set('lm-avatar', b.dataset.z); el.remove(); renderMe(); });
+    el.querySelector('#zNone').onclick = () => { if (cur) LS.set('lm-avatar', ''); el.remove(); renderMe(); }; };
   const mm = $('#meMem'); if (mm) mm.onclick = () => memImport({});
   screens.me.querySelectorAll('.meCloud').forEach(b => b.onclick = async () => {
     if (!window.Cloud.signedIn()) { pickLogin(); return; }
@@ -1031,6 +1035,7 @@ async function checkUpdate() { if (!isNative || !cfg.updateUrl || Date.now() - u
   if (/^\d+(\.\d+)*$/.test(v.latest || '') && verCmp(cfg.version, v.latest) < 0 && LS.get('lm-updask', '') !== v.latest && !document.querySelector('.login,.onb,.upd')) { LS.set('lm-updask', v.latest);
     if (await ask({ title: '새 버전이 나왔어요', text: note || '업데이트하면 더 편하게 쓸 수 있어요.', yes: '업데이트', no: '나중에' })) { const l = document.createElement('a'); l.href = cfg.storeUrl; l.target = '_blank'; l.rel = 'noopener'; document.body.appendChild(l); l.click(); l.remove(); } } }
 setTimeout(() => checkUpdate().catch(() => {}), 1500); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate().catch(() => {}); });
+document.addEventListener('cloud-name-taken', () => { toast('쓰던 이름을 다른 분이 이미 쓰고 있어요. 내 정보에서 이름을 다시 정해 주세요'); if (!screens.me.hidden) renderMe(); });
 setTimeout(() => loginNudge().catch(() => {}), 5000);
 setTimeout(() => checkFound().catch(() => {}), 6000); document.addEventListener('cloud-auth', () => setTimeout(() => checkFound().catch(() => {}), 3000));
 })();

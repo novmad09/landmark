@@ -880,3 +880,10 @@ div.pk{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radiu
 .empty.cta p{white-space:pre-line}
 
 .row2.one{grid-template-columns:1fr}
+
+/* 캐릭터(열두 띠) */
+.avatar.emo{font-size:32px;line-height:1}
+.zgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:4px 0 14px}
+.zgrid button{border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:10px 0 8px;font-size:13px;color:var(--ink-soft);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+.zgrid button span{font-size:30px;line-height:1.2}
+.zgrid button[aria-pressed=true]{border-color:var(--brand);color:var(--brand);font-weight:700;background:color-mix(in srgb,var(--brand) 8%,var(--card))}
