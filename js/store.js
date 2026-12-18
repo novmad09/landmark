@@ -52,6 +52,9 @@ const Safety = {
   /* 욕설·비하 표현 거르기 (올릴 때). 목록은 짧게 시작하고 서버에서 늘린다 */
   BAD: ['시발', '씨발', '병신', '좆', '개새끼', '새끼', '니미', '엿먹', '지랄', '꺼져', 'fuck', 'shit'],
   clean(text) { const t = String(text || ''); return this.BAD.some(w => t.toLowerCase().includes(w)) ? null : t; },
+  /* 이름: 욕설에 더해, 운영자로 보이는 이름은 쓸 수 없다 (사칭 방지). 이름이 겹치는 것은 막지 않는다 */
+  RESERVED: ['랜드마크', '운영자', '운영진', '관리자', '공식', 'admin', 'official', 'landmark'],
+  cleanName(text) { const t = this.clean(text); if (!t) return null; const k = t.toLowerCase().replace(/[\s._\-·]/g, ''); return this.RESERVED.some(w => k.includes(w)) ? null : t; },
 };
 /* 계정·기록 전부 삭제 (앱스토어 5.1.1 / 플레이 계정 삭제 정책) */
 async function wipeAll() {

@@ -62,7 +62,10 @@
     const rows = localRows(); for (let i = 0; i < rows.length; i += 400) { const { error } = await sb.from('stamps').upsert(rows.slice(i, i + 400), { onConflict: 'user_id,place_id,day,kind', ignoreDuplicates: true }); if (error) throw error; }
     const { data, error } = await sb.from('stamps').select('place_id,day,kind').eq('user_id', uid()).limit(20000); if (error) throw error;
     changed = mergeDown(data || []); set('lm-synced-at', new Date().toISOString());
-    { const u = get('lm-user', null); if (u && u.nickname) await sb.from('profiles').update({ nickname: String(u.nickname).slice(0, 20) }).eq('id', uid());
+    { const u = get('lm-user', null); if (u && u.nickname) { const r = await sb.from('profiles').update({ nickname: String(u.nickname).slice(0, 20) }).eq('id', uid());
+        if (r.error && /name_(taken|reserved)/.test(r.error.message || '')) { /* 서버가 거절: 이미 다른 사람이 쓰는 이름. 서버에 있는 내 이름으로 돌리고, 다음에 올릴 때 다시 정하게 한다 */
+          const { data } = await sb.from('profiles').select('nickname').eq('id', uid()).maybeSingle(); const nn = data && data.nickname && data.nickname !== '여행자' ? data.nickname : u.nickname + ' ' + Math.floor(100 + Math.random() * 900);
+          set('lm-user', { ...u, nickname: nn }); if (storeRef) storeRef.user = { ...u, nickname: nn }; set('lm-named', false); changed = true; document.dispatchEvent(new CustomEvent('cloud-name-taken')); } }
       else if (storeRef && storeRef.signIn && !storeRef.user) { /* 새 폰·다시 설치: 서버에 있던 이름을 그대로 쓴다 (기본 이름이면 첫 도장 때 새로 짓는다) */
         const { data } = await sb.from('profiles').select('nickname').eq('id', uid()).maybeSingle(); if (data && data.nickname && data.nickname !== '여행자') { await storeRef.signIn(data.nickname); changed = true; } } }
   } catch (e) { console.warn('[cloud] sync', e && e.message); } finally { syncing = false; }
@@ -109,6 +112,8 @@
     /* 내가 올린 사진 지우기: 서버 기록과 파일을 함께 지운다 */
     async removePhoto(rid) { if (!sb || !uid()) return false; const ph = rphotos.find(x => x.rid === rid); const { error } = await sb.from('photos').delete().eq('id', rid).eq('user_id', uid()); if (error) return false; if (ph && ph.rpath) { try { await sb.storage.from('photos').remove([ph.rpath]); } catch (e) {} } rphotos = rphotos.filter(x => x.rid !== rid); return true; },
     guides: () => rguides, guideLiked: id => gLikes.has(id),
+    /* 이름을 쓸 수 있는지 서버에 묻는다: 'ok' | 'taken' | 'reserved'. 인터넷이 없거나 서버가 모르면 'ok' (막지 않는다) */
+    async nameFree(name) { if (!sb) return 'ok'; try { const { data, error } = await sb.rpc('name_free', { p_name: String(name || '').slice(0, 20) }); return error ? 'ok' : (data || 'ok'); } catch (e) { return 'ok'; } },
     async likeGuide(id) { if (!uid()) return null; const { data, error } = await sb.rpc('toggle_guide_like', { p_guide_id: id }); if (error) return null; const g = rguides.find(x => x.id === id); if (g) g.likes = data.like_count; data.liked ? gLikes.add(id) : gLikes.delete(id); return data; },
     /* 가이드를 올리거나 고쳤을 때: 로그인돼 있으면 바로, 아니면 표시해 뒀다가 로그인할 때 */
     guideSaved(localId) { const gl = get('lm-guides', []); const g = gl.find(x => x.id === localId); if (!g) return; g.needSync = true; set('lm-guides', gl); if (uid()) pushMine(); },

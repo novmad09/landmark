@@ -180,11 +180,11 @@ function pickLogin() {
   const list = ((window.APP_CONFIG || {}).logins || ['google']).filter(k => LOGINS[k] && k !== 'email');
   const start = async k => { toast(`${LOGINS[k].name} 로그인 화면으로 이동해요`); try { const r = await window.Cloud.signIn(LOGINS[k].id || k); if (r && r.error) toast('로그인을 시작하지 못했어요'); } catch (e) { toast('로그인을 시작하지 못했어요'); } };
   const el = document.createElement('div'); el.className = 'login loginpick';
-  el.innerHTML = `<div class="box"><h2>로그인</h2><p>기록을 서버에 보관해요. 폰을 바꿔도 남아요.</p>${list.map(k => `<button class="btn ${LOGINS[k].cls}" type="button" data-k="${k}">${LOGINS[k].name}로 계속하기</button>`).join('')}<button class="btn ghost" id="no" type="button">나중에</button><button class="emlink" id="em" type="button">이메일로 로그인</button></div>`;
+  el.innerHTML = `<div class="box"><h2>로그인</h2><p>기록을 서버에 보관해요. 폰을 바꿔도 남아요.</p>${list.map(k => `<button class="btn ${LOGINS[k].cls}" type="button" data-k="${k}">${LOGINS[k].name}로 계속하기</button>`).join('')}<button class="btn ghost" id="no" type="button">나중에</button>${DEV ? '<button class="emlink" id="em" type="button">이메일로 로그인</button>' : ''}</div>`;
   document.getElementById('app').appendChild(el);
   el.onclick = e => { if (e.target === el) el.remove(); };
   el.querySelector('#no').onclick = () => el.remove();
-  el.querySelector('#em').onclick = () => { el.remove(); emailLogin(); };
+  { const em = el.querySelector('#em'); if (em) em.onclick = () => { el.remove(); emailLogin(); }; } /* 이메일 로그인(심사 계정용)은 숨은 문을 연 폰에서만 보인다 */
   el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { el.remove(); start(b.dataset.k); });
 }
 /* 이메일 로그인: 가입은 받지 않는다. 서버에 미리 만들어 둔 계정(스토어 심사용)으로만 들어온다 */
@@ -211,14 +211,14 @@ function requireLogin(opts) {
     const el = document.createElement('div'); el.className = 'login';
     el.innerHTML = `<div class="box"><h2>이름을 정해 주세요</h2><p>올린 사진과 가이드에 이 이름이 보여요. 나중에 내 정보에서 바꿀 수 있어요.</p><input id="nick" type="text" maxlength="14" placeholder="예: 여행하는 김씨" autocomplete="nickname" value="${esc(u.nickname || '')}"><button class="btn primary" id="go" type="button">이 이름으로 올리기</button><button class="btn ghost" id="no" type="button">취소</button></div>`;
     document.getElementById('app').appendChild(el); const inp = el.querySelector('#nick');
-    const go = () => { const c = window.Store.Safety.clean(inp.value.trim().slice(0, 14)); if (!c) { toast('쓸 수 없는 이름이에요'); inp.focus(); return; } const nu = { ...u, nickname: c }; LS.set('lm-user', nu); store.user = nu; LS.set('lm-named', true); el.remove(); try { if (window.Cloud.signedIn()) window.Cloud.sync(); } catch (e) {} res(true); };
+    const go = async () => { const c = window.Store.Safety.cleanName(inp.value.trim().slice(0, 14)); if (!c) { toast('쓸 수 없는 이름이에요'); inp.focus(); return; } { const f = await window.Cloud.nameFree(c); if (f !== 'ok') { toast(f === 'taken' ? '이미 다른 분이 쓰는 이름이에요. 다른 이름으로 정해 주세요' : '쓸 수 없는 이름이에요'); inp.focus(); return; } } const nu = { ...u, nickname: c }; LS.set('lm-user', nu); store.user = nu; LS.set('lm-named', true); el.remove(); try { if (window.Cloud.signedIn()) window.Cloud.sync(); } catch (e) {} res(true); };
     el.querySelector('#go').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); }; el.querySelector('#no').onclick = () => { el.remove(); res(false); }; });
   return new Promise(async res => {
     if (store.getUser()) return res(await askName());
     if (store.mode === 'local' && LS.get('lm-agreed', null)) { const n = randomNick(); await store.signIn(n); if (!wantName) toast(`${n}님, 반가워요!`); return res(await askName()); } /* 약관은 온보딩에서 동의했으니 바로 */
     const el = document.createElement('div'); el.className = 'login';
     el.innerHTML = store.mode === 'local'
-      ? `<div class="box"><h2>시작하기 전에</h2><p>도장을 찍으려면 약관 동의가 필요해요. 이름은 자동으로 정해지고, 나중에 바꿀 수 있어요.</p><label class="chk"><input type="checkbox" id="agree"> <span><a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>에 동의해요</span></label><button class="btn primary" id="go" type="button">동의하고 시작하기</button><button class="btn ghost" id="no" type="button">나중에</button></div>`
+      ? `<div class="box"><h2>시작하기 전에</h2><p>도장을 찍고 사진·가이드를 올리려면 약관 동의가 필요해요. 한 번만 하면 돼요.</p><label class="chk"><input type="checkbox" id="agree"> <span><a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>에 동의해요</span></label><button class="btn primary" id="go" type="button">동의하고 시작하기</button><button class="btn ghost" id="no" type="button">나중에</button></div>`
       : `<div class="box"><h2>로그인</h2><p>도장을 찍고 사진을 올리려면 로그인이 필요해요.</p><button class="btn kakao" id="kakao" type="button">카카오로 계속하기</button><button class="btn apple" id="apple" type="button">Apple로 계속하기</button><button class="btn ghost" id="no" type="button">나중에</button></div>`;
     document.getElementById('app').appendChild(el);
     const done = v => { el.remove(); res(v); };
@@ -656,8 +656,9 @@ function renderGuide() {
   $('#gdSum').innerHTML = `가이드 <b>${list.length}</b>개`;
   $('#gdBody').innerHTML = list.length ? list.map(g => { const names = g.stops.map(s => byId(s.id)?.name).filter(Boolean); const done = g.stops.filter(s => stamps[s.id]).length; const av = window.Guides.avg(g);
     const region = sidoOf(g), gu = (byId(g.stops[0]?.id) || {}).gu || ''; const titleClean = g.title.replace(/\s*\(.*\)\s*$/, '');
-    return `<button type="button" class="gcard ${g.mine ? 'mine' : ''}" data-g="${g.id}"><div class="greg"><b>${window.SIDO_FULL[region] || region} ${gu}</b>${g.sample ? '<em class="op">예시</em>' : g.mine ? '<em>내 가이드</em>' : ''}</div><div class="gh"><b>${esc(titleClean)}</b></div><div class="gm">${g.stops.length}곳${g.hours ? ' · ' + hoursLabel(g.hours) : ''}${g.transport ? ' · ' + esc(g.transport) : ''}${G.sort === 'near' ? ` · ${fmt(d0(g))}` : ''}</div><div class="gs">${names.map((n, i) => `<span>${i + 1}. ${n}</span>`).join('')}</div><div class="gr"><span class="st ${av ? '' : 'dim'}">${av ? window.Guides.stars(av) : '☆☆☆☆☆'}</span> ${[av ? av.toFixed(1) : '', g.completions ? `${g.completions}명 다녀옴` : '', `👍 ${g.likes}`].filter(Boolean).join(' · ')}${done ? ` · <b class="gd-done">내가 간 곳 ${done}/${g.stops.length}</b>` : ''}</div></button>`; }).join('')
-    : `<div class="empty cta"><p>${G.tab === 'mine' ? '👍 누른 가이드, 담아 온 가이드, 내가 올린 가이드가 여기 모여요.' : '조건에 맞는 동선이 없어요.'}</p><button type="button" class="btn primary" id="gdGoAll">전체 가이드 보기</button></div>`;
+    return `<button type="button" class="gcard ${g.mine ? 'mine' : ''}" data-g="${g.id}"><div class="greg"><b>${window.SIDO_FULL[region] || region} ${gu}</b>${g.op ? '<em class="op">추천 코스</em>' : g.mine ? '<em>내 가이드</em>' : ''}</div><div class="gh"><b>${esc(titleClean)}</b></div><div class="gm">${g.stops.length}곳${g.hours ? ' · ' + hoursLabel(g.hours) : ''}${g.transport ? ' · ' + esc(g.transport) : ''}${G.sort === 'near' ? ` · ${fmt(d0(g))}` : ''}</div><div class="gs">${names.map((n, i) => `<span>${i + 1}. ${n}</span>`).join('')}</div><div class="gr"><span class="st ${av ? '' : 'dim'}">${av ? window.Guides.stars(av) : '☆☆☆☆☆'}</span> ${[av ? av.toFixed(1) : '', g.completions ? `${g.completions}명 다녀옴` : '', `👍 ${g.likes}`].filter(Boolean).join(' · ')}${done ? ` · <b class="gd-done">내가 간 곳 ${done}/${g.stops.length}</b>` : ''}</div></button>`; }).join('')
+    : `<div class="empty cta"><p>${G.tab === 'mine' ? '👍 누른 가이드, 담아 온 가이드, 내가 올린 가이드가 여기 모여요.' : !window.Guides.all().length ? '아직 올라온 가이드가 없어요.\n다녀온 여행을 가이드로 올리면 다른 사람이 그대로 따라갈 수 있어요.' : '조건에 맞는 동선이 없어요.'}</p>${G.tab !== 'mine' && !window.Guides.all().length ? '<button type="button" class="btn primary" id="gdFirst">+ 첫 가이드 올리기</button>' : '<button type="button" class="btn primary" id="gdGoAll">전체 가이드 보기</button>'}</div>`;
+  { const gf = $('#gdFirst'); if (gf) gf.onclick = () => $('#gdUpBtn').click(); }
   const gga = $('#gdGoAll'); if (gga) gga.onclick = () => { G.tab = 'all'; G.hours = ''; G.move = ''; G.src = ''; G.q = ''; $('#gdQ').value = ''; renderGuide(); };
   $('#gdBody').querySelectorAll('.gcard').forEach(b => b.onclick = () => openGuide(b.dataset.g));
 }
@@ -760,7 +761,7 @@ function closeDetail() { const el = $('#detail'); el.classList.remove('open'); e
 
 /* ---------- 사진 ---------- */
 /* 사진 남기기: 도장 찍은 곳은 사진을 올리고, 아직 안 찍은 곳은 그곳에서 찍은 사진을 넣으면 다녀온 곳이 된다 */
-/* 사진 남기기는 현장에서 도장을 찍은 곳에만. 사진첩 사진으로 다녀온 곳을 찾는 것은 내 정보의 '사진첩에서 다녀온 곳 찾기'가 맡는다 */
+/* 사진 남기기는 현장에서 도장을 찍은 곳에만. 사진첩 사진으로 다녀온 곳을 찾는 것은 (사진첩에서 다녀온 곳 찾기는 뺐다) */
 async function photoOrMemory(id) { if (store.stampsOf(id)) { pickPhoto(id); return; }
   await ask({ title: '도장을 먼저 찍어 주세요', text: `${byId(id).name}에 직접 가서 도장을 찍으면 사진을 남길 수 있어요.`, yes: '알겠어요', no: '닫기' }); }
 /* 길찾기: 네이버 지도 / 구글 지도 가운데 고른다 */
@@ -833,7 +834,7 @@ function renderMe() {
   const sidos = Object.keys(window.SIDO_CENTER).map(sd => { const ps = L.filter(p => p.sido === sd); return { sd, d: ps.filter(p => stamps[p.id]).length, n: ps.length }; }).filter(x => x.d).sort((a, b) => b.d / b.n - a.d / a.n);
   const bar = (label, d, n) => `<div class="prow"><span>${label}</span><div class="pbar"><i style="width:${n ? d / n * 100 : 0}%"></i></div><b>${d}/${n}</b></div>`;
   $('#meCard').innerHTML = u
-    ? `<div class="me-head"><button type="button" class="avatar" id="meAvatar" aria-label="캐릭터 (준비 중)">${ICON.palace}</button><div class="me-id"><h2><button type="button" id="meName" aria-label="이름 바꾸기">${esc(u.nickname)} <small>✎</small></button></h2><button type="button" class="bio" id="meBio">🎯 ${esc(bio) || '내 목표를 적어 보세요'}</button></div></div>
+    ? `<div class="me-head"><button type="button" class="avatar${LS.get('lm-avatar', '') ? ' emo' : ''}" id="meAvatar" aria-label="캐릭터 고르기">${LS.get('lm-avatar', '') || ICON.palace}</button><div class="me-id"><h2><button type="button" id="meName" aria-label="이름 바꾸기">${esc(u.nickname)} <small>✎</small></button></h2><button type="button" class="bio" id="meBio">🎯 ${esc(bio) || '내 목표를 적어 보세요'}</button></div></div>
       ${titles.length ? `<div class="titles">${titles.map(t => `<span>🏅 ${t} 완성</span>`).join('')}</div>` : ''}
       <div class="stat3"><div><b>${Object.keys(allSeen()).length}</b><span>다녀온 곳</span></div><div><b>${new Set(Object.keys(allSeen()).map(k => (byId(k) || {}).sido).filter(Boolean)).size}</b><span>다녀온 시·도</span></div><div><b>${photos + window.Memory.count()}</b><span>사진</span></div></div>
       <div class="jump2 four"><button type="button" id="meTrips"><b>${tripN}</b><span>여행</span></button><button type="button" id="mePlans"><b>${planN}</b><span>계획</span></button><button type="button" id="meGuides"><b>${guideN}</b><span>가이드</span></button><button type="button" id="meBadges"><b>${got}</b><span>뱃지</span></button></div>
@@ -848,9 +849,9 @@ function renderMe() {
         ${window.Store.Safety.blocked().size ? `<button type="button" id="meBlocked"><span>🚫 차단한 사용자 ${window.Store.Safety.blocked().size}</span><small>눌러서 풀 수 있어요</small></button>` : ''}
       </div>
       <div class="legal"><a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a> · <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a> · <a href="legal/delete.html" target="_blank" rel="noopener">삭제 안내</a><span class="ver" id="meVer">v${cfg.version || '0'}${cfg.testMode ? ' · 테스트' : ''}</span></div>
-      <div class="row2"><button class="btn ghost" id="out" type="button">${store.mode === 'local' ? '이름 바꾸기' : '로그아웃'}</button><button class="btn ghost danger" id="wipe" type="button">${window.Cloud.signedIn() ? '탈퇴 · 기록 삭제' : '기록 삭제'}</button></div>${credit}`
-    : `<h2>${store.mode === 'local' ? '반가워요!' : '로그인해 주세요'}</h2><p class="note">${store.mode === 'local' ? '이름은 첫 도장을 찍을 때 자동으로 생겨요. 지금 정해도 돼요.' : '도장을 찍으려면 로그인이 필요해요.'}</p><button class="btn primary" id="in" type="button">${store.mode === 'local' ? '이름 정하기' : '로그인'}</button><button type="button" class="recentb" id="meBadges2"><span class="rb-t">뱃지 ${badges.length}개 보기 ›</span></button><div class="melist">${window.Cloud.ready ? `<button type="button" class="meCloud"><span>☁️ ${window.Cloud.signedIn() ? `${loginName(window.Cloud.provider())} 계정 연결됨` : '로그인'}</span><small>${window.Cloud.signedIn() ? `${window.Cloud.email() ? esc(window.Cloud.email()) + ' · ' : ''}기록이 서버에 보관돼요` : '기록을 서버에 보관해요. 폰을 바꿔도 남아요'}</small></button>` : ''}<button type="button" id="meMem"><span>📷 사진첩에서 다녀온 곳 찾기</span><small>${window.Memory.count() ? `사진 ${window.Memory.count()}장 · 명소 ${Object.keys(window.Memory.places()).length}곳` : '지난 여행 사진으로 다녀온 곳을 찾아요'}</small></button></div>${window.Memory.count() ? '<button class="btn ghost danger small" id="wipe" type="button">기록 모두 삭제</button>' : ''}<div class="legal"><a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a> · <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></div>${credit}`;
-  const rename = async () => { const u = store.getUser(); const n = await ask({ title: '이름 바꾸기', input: '새 이름', value: u ? u.nickname : '', yes: '바꾸기', no: '취소' }); if (!n) return; const c = window.Store.Safety.clean(n.trim().slice(0, 14)); if (!c) { toast('쓸 수 없는 이름이에요'); return; } LS.set('lm-user', { ...u, nickname: c }); store.user = { ...u, nickname: c }; LS.set('lm-named', true); renderMe(); toast('이름을 바꿨어요'); try { if (window.Cloud.signedIn()) window.Cloud.sync(); } catch (e) {} };
+      <div class="row2${store.mode === 'local' ? ' one' : ''}">${store.mode === 'local' ? '' : '<button class="btn ghost" id="out" type="button">로그아웃</button>'}<button class="btn ghost danger" id="wipe" type="button">${window.Cloud.signedIn() ? '탈퇴 · 기록 삭제' : '기록 삭제'}</button></div>${credit}`
+    : `<h2>${store.mode === 'local' ? '반가워요!' : '로그인해 주세요'}</h2><p class="note">${store.mode === 'local' ? '이름은 사진이나 가이드를 처음 올릴 때 정해요. 지금 정해도 돼요.' : '도장을 찍으려면 로그인이 필요해요.'}</p><button class="btn primary" id="in" type="button">${store.mode === 'local' ? '이름 정하기' : '로그인'}</button><button type="button" class="recentb" id="meBadges2"><span class="rb-t">뱃지 ${badges.length}개 보기 ›</span></button><div class="melist">${window.Cloud.ready ? `<button type="button" class="meCloud"><span>☁️ ${window.Cloud.signedIn() ? `${loginName(window.Cloud.provider())} 계정 연결됨` : '로그인'}</span><small>${window.Cloud.signedIn() ? `${window.Cloud.email() ? esc(window.Cloud.email()) + ' · ' : ''}기록이 서버에 보관돼요` : '기록을 서버에 보관해요. 폰을 바꿔도 남아요'}</small></button>` : ''}${cfg.memory ? `<button type="button" id="meMem"><span>📷 사진첩에서 다녀온 곳 찾기</span><small>${window.Memory.count() ? `사진 ${window.Memory.count()}장 · 명소 ${Object.keys(window.Memory.places()).length}곳` : '지난 여행 사진으로 다녀온 곳을 찾아요'}</small></button>` : ''}</div>${window.Memory.count() ? '<button class="btn ghost danger small" id="wipe" type="button">기록 모두 삭제</button>' : ''}<div class="legal"><a href="legal/terms.html" target="_blank" rel="noopener">이용약관</a> · <a href="legal/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></div>${credit}`;
+  const rename = async () => { const u = store.getUser(); const n = await ask({ title: '이름 바꾸기', input: '새 이름', value: u ? u.nickname : '', yes: '바꾸기', no: '취소' }); if (!n) return; const c = window.Store.Safety.cleanName(n.trim().slice(0, 14)); if (!c) { toast('쓸 수 없는 이름이에요'); return; } if (!u || c !== u.nickname) { const f = await window.Cloud.nameFree(c); if (f !== 'ok') { toast(f === 'taken' ? '이미 다른 분이 쓰는 이름이에요. 다른 이름으로 정해 주세요' : '쓸 수 없는 이름이에요'); return; } } LS.set('lm-user', { ...u, nickname: c }); store.user = { ...u, nickname: c }; LS.set('lm-named', true); renderMe(); toast('이름을 바꿨어요'); try { if (window.Cloud.signedIn()) window.Cloud.sync(); } catch (e) {} };
   const nm = $('#meName'); if (nm) nm.onclick = rename;
   const out = $('#out'); if (out) out.onclick = async () => { if (store.mode === 'local') return rename(); await store.signOut(); renderMe(); mapS.refresh(); toast('로그아웃했어요'); };
   const inb = $('#in'); if (inb) inb.onclick = async () => { await requireLogin(); renderMe(); };
@@ -860,7 +861,11 @@ function renderMe() {
   const mg = $('#meGuides'); if (mg) mg.onclick = () => { G.tab = 'mine'; G.mineKind = 'mine'; showTab('guide'); };
   ['meBadges', 'meBadges2'].forEach(id => { const b = $('#' + id); if (b) b.onclick = openBadges; });
   const mb = $('#meBio'); if (mb) mb.onclick = async () => { const n = await ask({ title: '내 목표', input: '예: 올해 100대 명산 10곳', value: bio, yes: '저장', no: '취소' }); if (n !== null && n !== false) { LS.set('lm-bio', n); renderMe(); } };
-  const av = $('#meAvatar'); if (av) av.onclick = () => toast('캐릭터는 곧 꾸밀 수 있어요');
+  const av = $('#meAvatar'); if (av) av.onclick = () => { const Z = [['🐭', '쥐'], ['🐮', '소'], ['🐯', '호랑이'], ['🐰', '토끼'], ['🐲', '용'], ['🐍', '뱀'], ['🐴', '말'], ['🐑', '양'], ['🐵', '원숭이'], ['🐔', '닭'], ['🐶', '개'], ['🐷', '돼지']], cur = LS.get('lm-avatar', '');
+    const el = document.createElement('div'); el.className = 'login'; el.innerHTML = `<div class="box"><h2>캐릭터 고르기</h2><p>내 정보에 보이는 캐릭터예요. 열두 띠 가운데 골라 보세요.</p><div class="zgrid">${Z.map(([e, n]) => `<button type="button" data-z="${e}" aria-pressed="${cur === e}"><span>${e}</span>${n}</button>`).join('')}</div><button class="btn ghost" id="zNone" type="button">${cur ? '기본 그림으로' : '닫기'}</button></div>`;
+    document.getElementById('app').appendChild(el); el.onclick = e => { if (e.target === el) el.remove(); };
+    el.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { LS.set('lm-avatar', b.dataset.z); el.remove(); renderMe(); });
+    el.querySelector('#zNone').onclick = () => { if (cur) LS.set('lm-avatar', ''); el.remove(); renderMe(); }; };
   const mm = $('#meMem'); if (mm) mm.onclick = () => memImport({});
   screens.me.querySelectorAll('.meCloud').forEach(b => b.onclick = async () => {
     if (!window.Cloud.signedIn()) { pickLogin(); return; }
@@ -1017,6 +1022,20 @@ async function loginNudge() { if (!window.Cloud.ready || window.Cloud.signedIn()
     if (DEV) { cfg.testMode = !cfg.testMode; LS.set('lm-test', cfg.testMode); if (!screens.me.hidden) renderMe(); mapS.refresh(); toast(cfg.testMode ? '테스트 모드 켜짐' : '테스트 모드 꺼짐'); return; } /* 이미 문을 연 폰은 10번 누를 때마다 켜고 끈다 */
     const code = await ask({ title: '테스트 메뉴', input: '암호', value: '', yes: '확인', no: '취소' }); if (!code) return; if (devHash(code) !== cfg.devKey) { toast('암호가 맞지 않아요'); return; }
     DEV = true; localStorage.setItem('lm-dev', 'true'); cfg.testMode = true; LS.set('lm-test', true); if (!screens.me.hidden) renderMe(); mapS.refresh(); toast('테스트 모드 켜짐 · 내 정보에서 끌 수 있어요'); }); }
+/* 업데이트 확인(앱만. 웹은 저절로 새 버전을 받는다). 서버의 app-version.json 에 적힌 min 보다 낮으면 화면을 막고 스토어로 보내고,
+   latest 보다 낮으면 버전마다 한 번만 권한다. 인터넷이 없거나 파일을 못 읽으면 아무것도 하지 않는다(앱을 막지 않는다) */
+const verCmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0 ? -1 : 1; } return 0; };
+let updAt = 0;
+async function checkUpdate() { if (!isNative || !cfg.updateUrl || Date.now() - updAt < 600000) return; updAt = Date.now();
+  let v; try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 7000); const r = await fetch(cfg.updateUrl + '?t=' + Date.now(), { cache: 'no-store', signal: ac.signal }); clearTimeout(tm); if (!r.ok) return; v = await r.json(); } catch (e) { updAt = 0; return; }
+  if (!v || !/^\d+(\.\d+)*$/.test(v.min || '') ) return; const note = typeof v.note === 'string' ? v.note.slice(0, 200) : '';
+  if (verCmp(cfg.version, v.min) < 0) { if (document.querySelector('.upd')) return; const el = document.createElement('div'); el.className = 'upd';
+    el.innerHTML = `<div class="box"><div class="ic">랜</div><h2>새 버전으로 업데이트해 주세요</h2><p>${esc(note || '더 안정적으로 쓰실 수 있게 고쳤어요. 업데이트한 뒤 이어서 쓸 수 있어요. 도장과 기록은 그대로 남아요.')}</p><a class="btn primary" href="${esc(cfg.storeUrl)}" target="_blank" rel="noopener">업데이트하기</a><p class="v">지금 ${esc(cfg.version)} · 필요한 버전 ${esc(v.min)} 이상</p></div>`;
+    document.body.appendChild(el); return; }
+  if (/^\d+(\.\d+)*$/.test(v.latest || '') && verCmp(cfg.version, v.latest) < 0 && LS.get('lm-updask', '') !== v.latest && !document.querySelector('.login,.onb,.upd')) { LS.set('lm-updask', v.latest);
+    if (await ask({ title: '새 버전이 나왔어요', text: note || '업데이트하면 더 편하게 쓸 수 있어요.', yes: '업데이트', no: '나중에' })) { const l = document.createElement('a'); l.href = cfg.storeUrl; l.target = '_blank'; l.rel = 'noopener'; document.body.appendChild(l); l.click(); l.remove(); } } }
+setTimeout(() => checkUpdate().catch(() => {}), 1500); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate().catch(() => {}); });
+document.addEventListener('cloud-name-taken', () => { toast('쓰던 이름을 다른 분이 이미 쓰고 있어요. 내 정보에서 이름을 다시 정해 주세요'); if (!screens.me.hidden) renderMe(); });
 setTimeout(() => loginNudge().catch(() => {}), 5000);
 setTimeout(() => checkFound().catch(() => {}), 6000); document.addEventListener('cloud-auth', () => setTimeout(() => checkFound().catch(() => {}), 3000));
 })();

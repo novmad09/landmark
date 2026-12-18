@@ -862,3 +862,28 @@ div.pk{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radiu
 #meName{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer;min-height:40px}
 #meName small{font-size:.6em;opacity:.55;font-weight:400}
 .ptools .sizes input[type=range]{flex:1;min-width:0;height:44px;accent-color:var(--brand)}
+
+/* 업데이트 안내: 화면 전체를 덮고 닫을 수 없다 */
+.upd{position:fixed;inset:0;z-index:99;background:var(--bg,#fff);display:flex;align-items:center;justify-content:center;padding:28px}
+.upd .box{max-width:340px;text-align:center}
+.upd .ic{width:72px;height:72px;border-radius:20px;margin:0 auto 20px;background:var(--brand,#b8402a);color:#fff;font-size:34px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.upd h2{font-size:22px;margin:0 0 12px;line-height:1.35}
+.upd p{word-break:keep-all;font-size:17px;line-height:1.6;margin:0 0 24px;opacity:.85;white-space:pre-line}
+.upd .btn{display:block;width:100%;padding:16px;font-size:18px;text-align:center;text-decoration:none;box-sizing:border-box}
+.upd .v{font-size:13px;opacity:.55;margin:16px 0 0}
+
+/* 내 정보: 다른 탭과 같은 높이의 머리줄(상태 표시줄 여백 포함)을 두어 내용이 위로 붙지 않게 */
+.me-top{min-height:calc(64px + env(safe-area-inset-top,0px));box-sizing:border-box}
+.me-top h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:50px}
+#scrMe .me-card{margin-top:12px}
+
+.empty.cta p{white-space:pre-line}
+
+.row2.one{grid-template-columns:1fr}
+
+/* 캐릭터(열두 띠) */
+.avatar.emo{font-size:32px;line-height:1}
+.zgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:4px 0 14px}
+.zgrid button{border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:10px 0 8px;font-size:13px;color:var(--ink-soft);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+.zgrid button span{font-size:30px;line-height:1.2}
+.zgrid button[aria-pressed=true]{border-color:var(--brand);color:var(--brand);font-weight:700;background:color-mix(in srgb,var(--brand) 8%,var(--card))}
