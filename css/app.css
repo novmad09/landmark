@@ -871,3 +871,10 @@ div.pk{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radiu
 .upd p{word-break:keep-all;font-size:17px;line-height:1.6;margin:0 0 24px;opacity:.85;white-space:pre-line}
 .upd .btn{display:block;width:100%;padding:16px;font-size:18px;text-align:center;text-decoration:none;box-sizing:border-box}
 .upd .v{font-size:13px;opacity:.55;margin:16px 0 0}
+
+/* 내 정보: 다른 탭과 같은 높이의 머리줄(상태 표시줄 여백 포함)을 두어 내용이 위로 붙지 않게 */
+.me-top{min-height:calc(64px + env(safe-area-inset-top,0px));box-sizing:border-box}
+.me-top h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:50px}
+#scrMe .me-card{margin-top:12px}
+
+.empty.cta p{white-space:pre-line}
