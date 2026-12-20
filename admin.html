@@ -81,8 +81,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const L = window.LANDMARKS || [], placeName = id => { const p = L.find(x => x.id === id); return p ? p.name : id; };
 const kst = iso => iso ? new Date(new Date(iso).getTime() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '';
 const num = n => Number(n || 0).toLocaleString();
-const VIEWS = [['home', '한눈에 보기'], ['reports', '신고'], ['suggestions', '명소 제안'], ['fixes', '수정 제안'], ['feedback', '문의'], ['users', '사용자'], ['photos', '올라온 사진'], ['guides', '가이드'], ['usage', '사용 현황']];
-const S = { view: (location.hash.slice(1) || 'home'), stats: {}, lists: {}, users: [], recent: [], showDone: false, gall: [], gtext: '', gprev: null, usage: null, udays: 7, q: '', uf: 'all', user: null, sort: { k: 'created_at', d: -1 }, more: 200 };
+const VIEWS = [['home', '한눈에 보기'], ['reports', '신고'], ['suggestions', '명소 제안'], ['fixes', '수정 제안'], ['feedback', '문의'], ['users', '사용자'], ['photos', '올라온 사진'], ['guides', '가이드'], ['usage', '사용 현황'], ['config', '앱 설정']];
+const S = { view: (location.hash.slice(1) || 'home'), stats: {}, lists: {}, users: [], recent: [], showDone: false, gall: [], gtext: '', gprev: null, usage: null, udays: 7, conf: null, q: '', uf: 'all', user: null, sort: { k: 'created_at', d: -1 }, more: 200 };
 if (!VIEWS.some(v => v[0] === S.view)) S.view = 'home';
 
 const toast = m => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = m; document.body.appendChild(d); setTimeout(() => d.remove(), 3200); };
@@ -97,6 +97,7 @@ if (!isAdmin) { gate(`<p>이 계정(${esc(me.email)})은 관리자가 아니에�
 const inbox = t => sb.from(t).select('*').order('created_at', { ascending: false }).limit(300);
 async function load() {
   const [st, rp, sg, fx, fb, us, ph, op] = await Promise.all([sb.rpc('admin_stats'), inbox('reports'), inbox('suggestions'), inbox('fixes'), inbox('feedback'), sb.rpc('admin_users'), sb.from('photos').select('*').order('created_at', { ascending: false }).limit(90), sb.from('admin_log').select('actor,created_at').eq('action', 'admin_open').order('created_at', { ascending: false }).limit(6)]);
+  { const cf = await sb.from('app_config').select('key,value,updated_at'); S.conf = cf.error ? null : Object.fromEntries((cf.data || []).map(r => [r.key, { ...r.value, _at: r.updated_at }])); }
   { const ug = await sb.rpc('admin_usage', { p_days: 28 }); S.usage = ug.error ? null : (ug.data || []); }
   { const ga = await sb.from('guides').select('id,user_id,nickname,title,data,like_count,report_count,hidden,created_at,updated_at').order('created_at', { ascending: false }).limit(1000); S.gall = ga.data || []; }
   S.opens = op.data || []; S.err = (st.error || us.error || {}).message; S.stats = st.data || {}; S.users = us.data || []; S.recent = ph.data || [];
@@ -119,7 +120,7 @@ function render() { const w = S.stats.wait || {}, cnt = { reports: w.reports, su
   const q = root.querySelector('#q'); if (q) q.oninput = () => { S.q = q.value; root.querySelector('#ulist').innerHTML = userRows(); };
 }
 
-function view() { const v = S.view; if (v === 'home') return home(); if (v === 'users') return users(); if (v === 'photos') return photos(); if (v === 'guides') return guidesView(); if (v === 'usage') return usageView();
+function view() { const v = S.view; if (v === 'home') return home(); if (v === 'users') return users(); if (v === 'photos') return photos(); if (v === 'guides') return guidesView(); if (v === 'usage') return usageView(); if (v === 'config') return configView();
   const done = v === 'feedback' ? '' : `<div class="tools"><label class="note"><input type="checkbox" data-act="done" ${S.showDone ? 'checked' : ''}> 처리한 것도 보기</label></div>`;
   return done + (v === 'reports' ? reports() : v === 'suggestions' ? suggestions() : v === 'fixes' ? fixes() : feedback()); }
 
@@ -224,7 +225,8 @@ async function uploadGuides() { const list = (S.gprev || []).filter(g => !g.errs
   const r = await sb.from('guides').upsert(rows, { onConflict: 'id' }); if (r.error) throw r.error; return rows.length; }
 
 /* ── 사용 현황: 앱이 보낸 익명 집계(무엇이 몇 번) + 업데이트 계획용 요약 ── */
-const ULABEL = { map: '지도', dogam: '랜드마크', guide: '가이드', me: '내 정보' };
+const ULABEL = { map: '지도', dogam: '랜드마크', guide: '가이드', me: '내 정보', kakao: '카카오', google: '구글', naver: '네이버', email: '이메일', palace: '궁궐·사찰·유적', mountain: '산·자연', sea: '바다·섬·강', street: '거리·마을·시장', building: '건축·박물관', park: '공원·정원' };
+function usageDaily(days) { const out = []; for (let i = days - 1; i >= 0; i--) { const d = new Date(Date.now() + 9 * 3600e3 - i * 86400e3).toISOString().slice(0, 10), r = (S.usage || []).filter(x => x.day === d), sum = k => r.filter(x => x.name === k).reduce((t, x) => t + x.n, 0); out.push({ day: d, open: sum('open'), ok: sum('stamp_ok'), fail: sum('stamp_fail') }); } return out; }
 function usageAgg(days) { const from = new Date(Date.now() + 9 * 3600e3 - (days - 1) * 86400e3).toISOString().slice(0, 10), m = {}; (S.usage || []).filter(r => r.day >= from).forEach(r => { const g = m[r.name] || (m[r.name] = { n: 0, d: {} }); g.n += r.n; g.d[r.detail] = (g.d[r.detail] || 0) + r.n; }); return m; }
 const utop = (g, k = 10) => Object.entries((g || {}).d || {}).sort((a, b) => b[1] - a[1]).slice(0, k);
 function usageSummary(days) { const a = usageAgg(days), n = k => (a[k] || {}).n || 0, s = S.stats || {}, line = [];
@@ -247,12 +249,30 @@ function usageSummary(days) { const a = usageAgg(days), n = k => (a[k] || {}).n 
   return line.join('\n'); }
 function usageView() { if (S.usage === null) return '<p class="note">서버에 사용 현황 규칙(supabase/usage.sql)이 아직 없어요. 규칙을 넣으면 여기에 쌓이기 시작해요.</p>';
   const d = S.udays, a = usageAgg(d), n = k => (a[k] || {}).n || 0, kpi = (v, label, sub) => `<div class="kpi"><span>${label}</span><b>${num(v)}</b><small>${sub || '&nbsp;'}</small></div>`;
-  const tbl = (title, rows, fmt) => `<div class="panel"><b>${title}</b>${rows.length ? `<table style="margin-top:8px">${rows.map(([k, v]) => `<tr><td>${esc(fmt ? fmt(k) : k || '(없음)')}</td><td style="text-align:right;font-variant-numeric:tabular-nums;width:70px"><b>${num(v)}</b></td></tr>`).join('')}</table>` : '<p class="note" style="margin:6px 0 0">아직 기록이 없어요.</p>'}</div>`;
+  const tbl = (title, rows, fmt) => { const mx = Math.max(1, ...rows.map(r => r[1])); return `<div class="panel"><b>${title}</b>${rows.length ? `<div style="margin-top:10px;display:grid;gap:7px">${rows.map(([k, v]) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:8px;align-items:center;font-size:14px"><div style="position:relative;padding:5px 8px;border-radius:8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"><i style="position:absolute;inset:0 auto 0 0;width:${Math.max(3, v / mx * 100)}%;background:var(--acc);opacity:.13;border-radius:8px"></i><span style="position:relative">${esc((fmt ? fmt(k) : ULABEL[k] || k) || '(없음)')}</span></div><b style="text-align:right;font-variant-numeric:tabular-nums">${num(v)}</b></div>`).join('')}</div>` : '<p class="note" style="margin:6px 0 0">아직 기록이 없어요.</p>'}</div>`; };
+  const dl = usageDaily(d === 7 ? 14 : 28), dmax = Math.max(1, ...dl.map(x => Math.max(x.open, x.ok + x.fail)));
   const rate = n('login_start') ? Math.round(n('login_ok') / n('login_start') * 100) + '%' : '-', sf = n('stamp_ok') + n('stamp_fail');
   return `<div class="tools">${[7, 28].map(x => `<button class="btn s${d === x ? ' p' : ''}" data-act="ud" data-id="${x}">최근 ${x}일</button>`).join('')}<span class="note">앱이 보낸 익명 집계예요. 누가 했는지는 남지 않고, 숨은 문을 연 폰은 세지 않아요. 0.98부터 쌓여요.</span></div>
   <div class="kpis">${kpi(n('open'), '앱 열림', `새 설치 ${num(n('install'))}`)}${kpi(n('stamp_ok'), '도장 성공', sf ? `실패 ${num(n('stamp_fail'))} · 성공률 ${Math.round(n('stamp_ok') / sf * 100)}%` : '')}${kpi(n('photo_ok'), '사진 올림', `실패 ${num(n('photo_fail'))}`)}${kpi(n('login_start'), '로그인 시도', `성공 ${num(n('login_ok'))} · ${rate}`)}${kpi(n('guide_open'), '가이드 열어봄', `올림 ${num(n('guide_publish'))}`)}${kpi(n('error'), '오류', utop(a.error, 1).length ? esc(utop(a.error, 1)[0][0].slice(0, 22)) : '없음')}</div>
+  <h2>날짜별 흐름</h2><div class="panel"><div class="chart">${dl.map(x => `<div class="col"><div class="tip">${esc(x.day.slice(5))} · 열림 ${x.open} · 도장 성공 ${x.ok} · 실패 ${x.fail}</div><div class="bars"><u style="height:${x.open / dmax * 100}%"></u><u style="height:${(x.ok + x.fail) / dmax * 100}%"></u></div><em>${+x.day.slice(8)}</em></div>`).join('')}</div><div class="legend"><span><u></u>앱 열림</span><span><u></u>도장 시도</span></div></div>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:12px">${tbl('화면별 사용', utop(a.tab), k => ULABEL[k] || k)}${tbl('버전별 열림', utop(a.open))}${tbl('도장 실패 사유', utop(a.stamp_fail))}${tbl('로그인 방식(시도)', utop(a.login_start))}${tbl('많이 본 명소', utop(a.place, 15), placeName)}${tbl('도장 많이 찍힌 명소', utop(a.stamp_ok, 15), placeName)}${tbl('분류별 도장', utop(a.stamp_cat))}${tbl('오류', utop(a.error))}</div>
   <h2>업데이트 계획용 요약</h2><div class="panel"><p class="note" style="margin:0 0 8px">사용 현황과 문의·제안을 한데 모은 글이에요. Claude에게 "계획 세워줘"라고 할 때 이 화면을 열어 두면 돼요.</p><textarea id="usum" rows="16" readonly style="background:var(--bg);font-size:13px;white-space:pre-wrap">${esc(usageSummary(d))}</textarea><div class="acts" style="margin-top:8px"><button class="btn" data-act="ucopy">복사</button></div></div>`; }
+
+/* ── 앱 설정: 버전 안내(강제 업데이트)와 공지 ── */
+const verOk = v => /^\d+(\.\d+){0,2}$/.test(v), verCmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0 ? -1 : 1; } return 0; };
+function configView() { if (S.conf === null) return '<p class="note">서버에 앱 설정 규칙(supabase/config.sql)이 아직 없어요.</p>';
+  const v = S.conf.version || {}, nt = S.conf.notice || {}, inp = 'padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:inherit';
+  const vers = utop(usageAgg(7).open, 6), below = v.min ? vers.filter(([k]) => verCmp(k.replace(/ web$/, ''), v.min) < 0 && !/web$/.test(k)).reduce((t, x) => t + x[1], 0) : 0;
+  return `<h2 style="margin-top:0">버전 안내</h2><div class="panel"><p class="note" style="margin:0 0 12px">앱은 켤 때마다 이 값을 읽어요. <b>최소 버전</b>보다 낮은 앱은 화면이 막히고 스토어로 보내져요. <b>최신 버전</b>보다 낮으면 "새 버전이 나왔어요"를 한 번 보여 줘요. 0.98 이상 앱에 적용돼요(0.97은 웹의 안내 파일을 읽어요).</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px"><label class="note">최소 버전 (이보다 낮으면 막힘)<input id="cMin" type="text" inputmode="decimal" value="${esc(v.min || '')}" style="${inp};display:block;width:100%;margin-top:4px"></label><label class="note">최신 버전 (업데이트 권유)<input id="cLatest" type="text" inputmode="decimal" value="${esc(v.latest || '')}" style="${inp};display:block;width:100%;margin-top:4px"></label></div>
+    <label class="note" style="display:block;margin-top:10px">안내 문구 (비워 두면 기본 문구)<input id="cNote" type="text" maxlength="200" value="${esc(v.note || '')}" style="${inp};display:block;width:100%;margin-top:4px"></label>
+    <div class="acts"><button class="btn p" data-act="cf-ver">저장</button><span class="note">${v._at ? '마지막 저장 ' + kst(v._at) : ''}</span></div>
+    <p class="note" style="margin:12px 0 0">최근 7일 열린 버전: ${vers.length ? vers.map(([k, n]) => `<b>${esc(k)}</b> ${num(n)}회`).join(' · ') : '아직 기록이 없어요'}${below ? ` · <span style="color:var(--acc)">지금 최소 버전보다 낮은 앱이 ${num(below)}회 열렸어요</span>` : ''}</p>
+    <p class="note" style="margin:6px 0 0">⚠️ 최소 버전은 새 버전이 스토어에 다 풀린 뒤에 올리세요. 먼저 올리면 업데이트를 눌러도 받을 버전이 없어 앱을 못 쓰게 돼요.</p></div>
+  <h2>공지</h2><div class="panel"><p class="note" style="margin:0 0 12px">앱을 켤 때 한 번 뜨는 알림 창이에요. 점검·새 기능·행사 안내에 쓰세요. 새로 띄우면 이미 본 사람에게도 다시 한 번 떠요. ${nt.on ? '<span class="pill g">지금 떠 있음</span>' : '<span class="pill y">내려가 있음</span>'}</p>
+    <label class="note">제목<input id="nTitle" type="text" maxlength="40" value="${esc(nt.title || '')}" placeholder="알려드려요" style="${inp};display:block;width:100%;margin-top:4px"></label>
+    <label class="note" style="display:block;margin-top:10px">내용<textarea id="nBody" rows="5" maxlength="600" style="background:var(--bg);margin-top:4px">${esc(nt.body || '')}</textarea></label>
+    <div class="acts"><button class="btn p" data-act="cf-non">앱에 띄우기</button><button class="btn" data-act="cf-noff" ${nt.on ? '' : 'disabled'}>내리기</button><span class="note">${nt._at ? '마지막 저장 ' + kst(nt._at) : ''}</span></div></div>`; }
 
 const LOG = { block: '앱 이용 정지', ban_upload: '올리기 정지', unban: '정지 풀기', strike: '경고', strike_reset: '경고 지움', withdraw_self: '본인이 탈퇴', withdraw_cancel_self: '본인이 탈퇴 취소', withdraw_admin: '관리자가 탈퇴 처리', withdraw_cancel_admin: '관리자가 탈퇴 취소', purged: '완전 삭제' };
 async function openUser(id) { const u = userById(id); if (!u) return closeUser(); S.user = u;
@@ -303,6 +323,14 @@ async function act(b, e) { const a = b.dataset.act, id = b.dataset.id, upd = (t,
   else if (a === 'fb-del') { if (!await ask('이 문의를 지울까요?', '지우기')) return; res = await sb.from('feedback').delete().eq('id', id); }
   else if (a === 'ph-strike' || a === 'ph-del') { if (!await ask(a === 'ph-strike' ? '이 사진을 지울까요?\n' + STRIKE : '이 사진을 지울까요? (경고 없이 사진만 지워요)', '삭제', true)) return; await removePhoto(id, a === 'ph-strike'); msg = '사진을 지웠어요'; }
   else if (a === 'gd-hide') res = await upd('guides', { hidden: b.dataset.type === '1' });
+  else if (a === 'cf-ver') { const mn = document.getElementById('cMin').value.trim(), lt = document.getElementById('cLatest').value.trim(), nt = document.getElementById('cNote').value.trim().slice(0, 200);
+    if (!verOk(mn) || !verOk(lt)) return toast('버전은 0.98처럼 숫자로 적어 주세요'); if (verCmp(mn, lt) > 0) return toast('최소 버전이 최신 버전보다 높을 수 없어요');
+    const old = (S.conf.version || {}).min || '0'; if (verCmp(mn, old) > 0 && !await ask(`최소 버전을 ${old} → ${mn}(으)로 올릴까요?\n${mn}보다 낮은 앱은 바로 화면이 막히고 스토어로 보내져요.\n${mn} 이상이 스토어에 이미 공개돼 있어야 해요.`, '올리기', true)) return;
+    res = await sb.from('app_config').upsert({ key: 'version', value: { min: mn, latest: lt, note: nt }, updated_at: new Date().toISOString() }, { onConflict: 'key' }); msg = '버전 안내를 저장했어요'; }
+  else if (a === 'cf-non') { const t = document.getElementById('nTitle').value.trim().slice(0, 40), bd = document.getElementById('nBody').value.trim().slice(0, 600); if (!t && !bd) return toast('제목이나 내용을 적어 주세요');
+    if (!await ask(`이 공지를 앱에 띄울까요?\n앱을 켜는 모든 사람에게 한 번씩 보여요.\n\n${t || '알려드려요'}\n${bd.slice(0, 120)}`, '띄우기')) return;
+    res = await sb.from('app_config').upsert({ key: 'notice', value: { id: String(Date.now()), title: t, body: bd, on: true }, updated_at: new Date().toISOString() }, { onConflict: 'key' }); msg = '공지를 띄웠어요'; }
+  else if (a === 'cf-noff') { const nt = S.conf.notice || {}; res = await sb.from('app_config').upsert({ key: 'notice', value: { id: nt.id || '', title: nt.title || '', body: nt.body || '', on: false }, updated_at: new Date().toISOString() }, { onConflict: 'key' }); msg = '공지를 내렸어요'; }
   else if (a === 'ud') { S.udays = +id; render(); return; }
   else if (a === 'ucopy') { const t = document.getElementById('usum'); try { await navigator.clipboard.writeText(t.value); toast('복사했어요'); } catch (e) { t.select(); document.execCommand('copy'); toast('복사했어요'); } return; }
   else if (a === 'gd-tpl') { saveFile('랜드마크-가이드-양식.csv', guideRows(GSAMPLE)); return; }
