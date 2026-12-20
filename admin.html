@@ -81,8 +81,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const L = window.LANDMARKS || [], placeName = id => { const p = L.find(x => x.id === id); return p ? p.name : id; };
 const kst = iso => iso ? new Date(new Date(iso).getTime() + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '';
 const num = n => Number(n || 0).toLocaleString();
-const VIEWS = [['home', '한눈에 보기'], ['reports', '신고'], ['suggestions', '명소 제안'], ['fixes', '수정 제안'], ['feedback', '문의'], ['users', '사용자'], ['photos', '올라온 사진'], ['guides', '가이드']];
-const S = { view: (location.hash.slice(1) || 'home'), stats: {}, lists: {}, users: [], recent: [], showDone: false, gall: [], gtext: '', gprev: null, q: '', uf: 'all', user: null, sort: { k: 'created_at', d: -1 }, more: 200 };
+const VIEWS = [['home', '한눈에 보기'], ['reports', '신고'], ['suggestions', '명소 제안'], ['fixes', '수정 제안'], ['feedback', '문의'], ['users', '사용자'], ['photos', '올라온 사진'], ['guides', '가이드'], ['usage', '사용 현황']];
+const S = { view: (location.hash.slice(1) || 'home'), stats: {}, lists: {}, users: [], recent: [], showDone: false, gall: [], gtext: '', gprev: null, usage: null, udays: 7, q: '', uf: 'all', user: null, sort: { k: 'created_at', d: -1 }, more: 200 };
 if (!VIEWS.some(v => v[0] === S.view)) S.view = 'home';
 
 const toast = m => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = m; document.body.appendChild(d); setTimeout(() => d.remove(), 3200); };
@@ -97,6 +97,7 @@ if (!isAdmin) { gate(`<p>이 계정(${esc(me.email)})은 관리자가 아니에�
 const inbox = t => sb.from(t).select('*').order('created_at', { ascending: false }).limit(300);
 async function load() {
   const [st, rp, sg, fx, fb, us, ph, op] = await Promise.all([sb.rpc('admin_stats'), inbox('reports'), inbox('suggestions'), inbox('fixes'), inbox('feedback'), sb.rpc('admin_users'), sb.from('photos').select('*').order('created_at', { ascending: false }).limit(90), sb.from('admin_log').select('actor,created_at').eq('action', 'admin_open').order('created_at', { ascending: false }).limit(6)]);
+  { const ug = await sb.rpc('admin_usage', { p_days: 28 }); S.usage = ug.error ? null : (ug.data || []); }
   { const ga = await sb.from('guides').select('id,user_id,nickname,title,data,like_count,report_count,hidden,created_at,updated_at').order('created_at', { ascending: false }).limit(1000); S.gall = ga.data || []; }
   S.opens = op.data || []; S.err = (st.error || us.error || {}).message; S.stats = st.data || {}; S.users = us.data || []; S.recent = ph.data || [];
   S.lists = { reports: rp.data || [], suggestions: sg.data || [], fixes: fx.data || [], feedback: fb.data || [] };
@@ -118,7 +119,7 @@ function render() { const w = S.stats.wait || {}, cnt = { reports: w.reports, su
   const q = root.querySelector('#q'); if (q) q.oninput = () => { S.q = q.value; root.querySelector('#ulist').innerHTML = userRows(); };
 }
 
-function view() { const v = S.view; if (v === 'home') return home(); if (v === 'users') return users(); if (v === 'photos') return photos(); if (v === 'guides') return guidesView();
+function view() { const v = S.view; if (v === 'home') return home(); if (v === 'users') return users(); if (v === 'photos') return photos(); if (v === 'guides') return guidesView(); if (v === 'usage') return usageView();
   const done = v === 'feedback' ? '' : `<div class="tools"><label class="note"><input type="checkbox" data-act="done" ${S.showDone ? 'checked' : ''}> 처리한 것도 보기</label></div>`;
   return done + (v === 'reports' ? reports() : v === 'suggestions' ? suggestions() : v === 'fixes' ? fixes() : feedback()); }
 
@@ -222,6 +223,37 @@ async function uploadGuides() { const list = (S.gprev || []).filter(g => !g.errs
     data: { op: true, region: g.region, stops: g.stops, legs: g.legs, tip: g.tip, hours: Number(g.hours) || 0, transport: g.transport, completions: o.completions || 0, ratings: o.ratings || [] } }; });
   const r = await sb.from('guides').upsert(rows, { onConflict: 'id' }); if (r.error) throw r.error; return rows.length; }
 
+/* ── 사용 현황: 앱이 보낸 익명 집계(무엇이 몇 번) + 업데이트 계획용 요약 ── */
+const ULABEL = { map: '지도', dogam: '랜드마크', guide: '가이드', me: '내 정보' };
+function usageAgg(days) { const from = new Date(Date.now() + 9 * 3600e3 - (days - 1) * 86400e3).toISOString().slice(0, 10), m = {}; (S.usage || []).filter(r => r.day >= from).forEach(r => { const g = m[r.name] || (m[r.name] = { n: 0, d: {} }); g.n += r.n; g.d[r.detail] = (g.d[r.detail] || 0) + r.n; }); return m; }
+const utop = (g, k = 10) => Object.entries((g || {}).d || {}).sort((a, b) => b[1] - a[1]).slice(0, k);
+function usageSummary(days) { const a = usageAgg(days), n = k => (a[k] || {}).n || 0, s = S.stats || {}, line = [];
+  const open = L => L.filter(x => x.status === 'wait');
+  line.push(`[랜드마크 사용 현황 · 최근 ${days}일 · ${new Date().toLocaleDateString('ko-KR')}]`);
+  line.push(`가입자 ${num(s.users)}명 · 오늘 이용자 ${num(s.dau)}명 · 전체 도장 ${num(s.stamps)} · 사진 ${num(s.photos)} · 가이드 ${num(s.guides)}`);
+  line.push(`앱 열림 ${n('open')} · 새 설치 ${n('install')} · 도장 성공 ${n('stamp_ok')} · 도장 실패 ${n('stamp_fail')} · 사진 올림 ${n('photo_ok')} · 사진 실패 ${n('photo_fail')} · 가이드 올림 ${n('guide_publish')} · 가이드 열어봄 ${n('guide_open')}`);
+  line.push(`로그인 시도 ${n('login_start')} → 성공 ${n('login_ok')} (${utop(a.login_start).map(([k, v]) => `${k} ${v}`).join(', ') || '없음'})`);
+  line.push(`화면: ${utop(a.tab).map(([k, v]) => `${ULABEL[k] || k} ${v}`).join(', ') || '없음'}`);
+  line.push(`버전: ${utop(a.open).map(([k, v]) => `${k} ${v}`).join(', ') || '없음'}`);
+  line.push(`도장 실패 사유: ${utop(a.stamp_fail).map(([k, v]) => `${k || '(사유 없음)'} ${v}`).join(' / ') || '없음'}`);
+  line.push(`많이 본 명소: ${utop(a.place, 15).map(([k, v]) => `${placeName(k)} ${v}`).join(', ') || '없음'}`);
+  line.push(`도장 많이 찍힌 명소: ${utop(a.stamp_ok, 15).map(([k, v]) => `${placeName(k)} ${v}`).join(', ') || '없음'}`);
+  line.push(`오류: ${utop(a.error).map(([k, v]) => `${k || '(내용 없음)'} ×${v}`).join(' / ') || '없음'}`);
+  const fb = S.lists.feedback.slice(0, 30), sg = open(S.lists.suggestions).slice(0, 30), fx = open(S.lists.fixes).slice(0, 30), rp = open(S.lists.reports).slice(0, 30);
+  line.push(`\n[문의 ${S.lists.feedback.length}건 중 최근 ${fb.length}건]`); fb.forEach(x => line.push(`- (${kst(x.created_at)}${x.app_version ? ' v' + x.app_version : ''}) ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 200)}`));
+  line.push(`\n[처리 안 한 명소 제안 ${sg.length}건]`); sg.forEach(x => line.push(`- ${x.name || ''}: ${String(x.descr || '').replace(/\s+/g, ' ').slice(0, 120)}`));
+  line.push(`\n[처리 안 한 정보 수정 제안 ${fx.length}건]`); fx.forEach(x => line.push(`- ${placeName(x.place_id)} (${x.kind || ''}): ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 120)}`));
+  line.push(`\n[처리 안 한 신고 ${rp.length}건]`); rp.forEach(x => line.push(`- ${x.target_type} · ${String(x.reason || '').slice(0, 80)}`));
+  return line.join('\n'); }
+function usageView() { if (S.usage === null) return '<p class="note">서버에 사용 현황 규칙(supabase/usage.sql)이 아직 없어요. 규칙을 넣으면 여기에 쌓이기 시작해요.</p>';
+  const d = S.udays, a = usageAgg(d), n = k => (a[k] || {}).n || 0, kpi = (v, label, sub) => `<div class="kpi"><span>${label}</span><b>${num(v)}</b><small>${sub || '&nbsp;'}</small></div>`;
+  const tbl = (title, rows, fmt) => `<div class="panel"><b>${title}</b>${rows.length ? `<table style="margin-top:8px">${rows.map(([k, v]) => `<tr><td>${esc(fmt ? fmt(k) : k || '(없음)')}</td><td style="text-align:right;font-variant-numeric:tabular-nums;width:70px"><b>${num(v)}</b></td></tr>`).join('')}</table>` : '<p class="note" style="margin:6px 0 0">아직 기록이 없어요.</p>'}</div>`;
+  const rate = n('login_start') ? Math.round(n('login_ok') / n('login_start') * 100) + '%' : '-', sf = n('stamp_ok') + n('stamp_fail');
+  return `<div class="tools">${[7, 28].map(x => `<button class="btn s${d === x ? ' p' : ''}" data-act="ud" data-id="${x}">최근 ${x}일</button>`).join('')}<span class="note">앱이 보낸 익명 집계예요. 누가 했는지는 남지 않고, 숨은 문을 연 폰은 세지 않아요. 0.98부터 쌓여요.</span></div>
+  <div class="kpis">${kpi(n('open'), '앱 열림', `새 설치 ${num(n('install'))}`)}${kpi(n('stamp_ok'), '도장 성공', sf ? `실패 ${num(n('stamp_fail'))} · 성공률 ${Math.round(n('stamp_ok') / sf * 100)}%` : '')}${kpi(n('photo_ok'), '사진 올림', `실패 ${num(n('photo_fail'))}`)}${kpi(n('login_start'), '로그인 시도', `성공 ${num(n('login_ok'))} · ${rate}`)}${kpi(n('guide_open'), '가이드 열어봄', `올림 ${num(n('guide_publish'))}`)}${kpi(n('error'), '오류', utop(a.error, 1).length ? esc(utop(a.error, 1)[0][0].slice(0, 22)) : '없음')}</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:12px">${tbl('화면별 사용', utop(a.tab), k => ULABEL[k] || k)}${tbl('버전별 열림', utop(a.open))}${tbl('도장 실패 사유', utop(a.stamp_fail))}${tbl('로그인 방식(시도)', utop(a.login_start))}${tbl('많이 본 명소', utop(a.place, 15), placeName)}${tbl('도장 많이 찍힌 명소', utop(a.stamp_ok, 15), placeName)}${tbl('분류별 도장', utop(a.stamp_cat))}${tbl('오류', utop(a.error))}</div>
+  <h2>업데이트 계획용 요약</h2><div class="panel"><p class="note" style="margin:0 0 8px">사용 현황과 문의·제안을 한데 모은 글이에요. Claude에게 "계획 세워줘"라고 할 때 이 화면을 열어 두면 돼요.</p><textarea id="usum" rows="16" readonly style="background:var(--bg);font-size:13px;white-space:pre-wrap">${esc(usageSummary(d))}</textarea><div class="acts" style="margin-top:8px"><button class="btn" data-act="ucopy">복사</button></div></div>`; }
+
 const LOG = { block: '앱 이용 정지', ban_upload: '올리기 정지', unban: '정지 풀기', strike: '경고', strike_reset: '경고 지움', withdraw_self: '본인이 탈퇴', withdraw_cancel_self: '본인이 탈퇴 취소', withdraw_admin: '관리자가 탈퇴 처리', withdraw_cancel_admin: '관리자가 탈퇴 취소', purged: '완전 삭제' };
 async function openUser(id) { const u = userById(id); if (!u) return closeUser(); S.user = u;
   const [st, ph, gd, rp, lg] = await Promise.all([sb.from('stamps').select('place_id,day,kind').eq('user_id', id).order('day', { ascending: false }).limit(60), sb.from('photos').select('*').eq('user_id', id).order('created_at', { ascending: false }).limit(60), sb.from('guides').select('id,title,hidden,like_count,report_count,created_at').eq('user_id', id).order('created_at', { ascending: false }), sb.from('reports').select('reason,body,status,created_at').eq('target_type', 'user').eq('target_id', id), sb.from('admin_log').select('*').eq('user_id', id).order('created_at', { ascending: false }).limit(40)]);
@@ -271,6 +303,8 @@ async function act(b, e) { const a = b.dataset.act, id = b.dataset.id, upd = (t,
   else if (a === 'fb-del') { if (!await ask('이 문의를 지울까요?', '지우기')) return; res = await sb.from('feedback').delete().eq('id', id); }
   else if (a === 'ph-strike' || a === 'ph-del') { if (!await ask(a === 'ph-strike' ? '이 사진을 지울까요?\n' + STRIKE : '이 사진을 지울까요? (경고 없이 사진만 지워요)', '삭제', true)) return; await removePhoto(id, a === 'ph-strike'); msg = '사진을 지웠어요'; }
   else if (a === 'gd-hide') res = await upd('guides', { hidden: b.dataset.type === '1' });
+  else if (a === 'ud') { S.udays = +id; render(); return; }
+  else if (a === 'ucopy') { const t = document.getElementById('usum'); try { await navigator.clipboard.writeText(t.value); toast('복사했어요'); } catch (e) { t.select(); document.execCommand('copy'); toast('복사했어요'); } return; }
   else if (a === 'gd-tpl') { saveFile('랜드마크-가이드-양식.csv', guideRows(GSAMPLE)); return; }
   else if (a === 'gd-export') { saveFile('랜드마크-가이드.csv', guideRows(opGuides().slice().reverse())); return; }
   else if (a === 'gd-preview') { S.gtext = (document.getElementById('gpaste') || {}).value || ''; S.gprev = parseGuides(S.gtext); render(); return; }
