@@ -126,7 +126,7 @@
   async function ping() { if (!sb || !navigator.onLine) return; const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), key = day + (uid() ? '+' : '');
     if (get('lm-ping', '') === key) return; try { const { error } = await sb.rpc('ping', { p_device: device(), p_version: String(cfg.version || '') }); if (!error) set('lm-ping', key); } catch (e) {} }
   async function init(store) { storeRef = store; if (!sb) return; try { const { data } = await sb.auth.getSession(); session = data.session || null; } catch (e) {}
-    sb.auth.onAuthStateChange((ev, s) => { const was = uid(); session = s; if (uid() !== was) { document.dispatchEvent(new CustomEvent('cloud-auth')); ping(); if (uid()) go(); else { status = null; pull(); } } });
+    sb.auth.onAuthStateChange((ev, s) => { const was = uid(); session = s; if (uid() !== was) { document.dispatchEvent(new CustomEvent('cloud-auth')); ping(); if (uid() && ev === 'SIGNED_IN') track('login_ok', get('lm-via', '')); if (uid()) go(); else { status = null; pull(); } } });
     ping(); addEventListener('visibilitychange', () => { if (document.hidden) return; ping(); if (uid() && Date.now() - statusAt > 10 * 60000) checkStatus(); });
     pull().then(go); addEventListener('online', go); }
   const acct = {
@@ -148,6 +148,16 @@
     async deleteAccount() { if (!uid()) return; try { const { data } = await sb.from('photos').select('path').eq('user_id', uid()).limit(5000); const paths = (data || []).map(x => x.path).filter(Boolean); for (let i = 0; i < paths.length; i += 100) await sb.storage.from('photos').remove(paths.slice(i, i + 100)); } catch (e) {} /* 사진 파일부터 지운다 */
       const { error } = await sb.rpc('request_delete'); if (error) throw new Error('서버 기록을 지우지 못했어요. 인터넷을 확인하고 다시 시도해 주세요'); try { await sb.auth.signOut(); } catch (e) {} session = null; },
   };
-  window.Cloud = { on, device, send, flush, pending: () => get('lm-outbox', []).length, init, sync, uid, ...acct, ...content };
+  /* ───── 사용 현황(익명 집계) ─────
+     '무슨 일이 몇 번 있었는지'만 센다. 누가 했는지·기기 번호·위치는 보내지 않는다.
+     폰에 모아 두었다가 가끔 한꺼번에 보내고, 실패하면 다음에 다시 보낸다. 서버가 아직 받을 준비가 안 됐으면 조용히 넘어간다. */
+  let tTimer = null, tBusy = false; const tq = () => get('lm-evq', {});
+  function track(name, detail) { if (!on || !/^[a-z_]{1,32}$/.test(name)) return; const k = name + '|' + String(detail == null ? '' : detail).replace(/\s+/g, ' ').slice(0, 64); const m = tq(); if (!(k in m) && Object.keys(m).length >= 150) return; m[k] = Math.min((m[k] || 0) + 1, 200); set('lm-evq', m); clearTimeout(tTimer); tTimer = setTimeout(trackFlush, 20000); }
+  async function trackFlush() { if (!sb || tBusy || navigator.onLine === false) return; const m = tq(), ks = Object.keys(m).slice(0, 60); if (!ks.length) return; tBusy = true;
+    const rest = { ...m }; ks.forEach(k => delete rest[k]); set('lm-evq', rest);
+    try { const { error } = await sb.rpc('log_events', { p_events: ks.map(k => { const i = k.indexOf('|'); return { n: k.slice(0, i), d: k.slice(i + 1), c: m[k] }; }) }); if (error) throw error; }
+    catch (e) { const cur = tq(); ks.forEach(k => { cur[k] = Math.min((cur[k] || 0) + m[k], 200); }); set('lm-evq', cur); } finally { tBusy = false; } }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) trackFlush(); }); setTimeout(trackFlush, 8000);
+  window.Cloud = { on, device, send, flush, track, trackFlush, pending: () => get('lm-outbox', []).length, init, sync, uid, ...acct, ...content };
   if (on) { setTimeout(flush, 3000); addEventListener('online', flush); }
 })();

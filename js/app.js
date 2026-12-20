@@ -22,6 +22,10 @@ let DEV = cfg.testMode || localStorage.getItem('lm-dev') === 'true'; /* 출시�
 const devHash = t => { let h = 5381; for (const c of String(t).trim().toLowerCase()) h = ((h << 5) + h + c.charCodeAt(0)) >>> 0; return h.toString(36); };
 if (DEV && localStorage.getItem('lm-test') !== null) cfg.testMode = LS.get('lm-test', cfg.testMode); // 내 정보에서 켜고 끈 값
 const store = await window.Store.create(); window.Cloud.init(store); window.Store.TripPhotos.gc().catch(() => {}); try { await window.Memory.init(); } catch (e) {}
+/* 사용 현황(익명 집계): 무엇이 몇 번 있었는지만 센다. 숨은 문을 연 폰(개발·심사용)은 세지 않는다 */
+const T = (n, d) => { try { if (!DEV && window.Cloud && window.Cloud.track) window.Cloud.track(n, d); } catch (e) {} };
+T('open', cfg.version + (isNative ? '' : ' web')); if (!LS.get('lm-ev-inst', null)) { LS.set('lm-ev-inst', 1); T('install', cfg.version + (isNative ? '' : ' web')); }
+window.addEventListener('error', e => T('error', String(e && e.message || '').slice(0, 60))); window.addEventListener('unhandledrejection', e => T('error', String(e && e.reason && (e.reason.message || e.reason) || '').slice(0, 60)));
 const mapS = window.MapScreen.init({ store, toast, onStamp: startStamp, onDetail: openDetail, onAddTrip: p => addToTrip(p), onPhoto: p => photoOrMemory(p.id), onUndo: () => { if (!screens.dogam.hidden) renderDogam(); }, onStampInfo: p => stampInfo(p), onMemPhotos: ids => { const all = window.Memory.all(); const ms = ids.map(i => all.find(m => m.id === i)).filter(Boolean).sort((a, b) => a.at - b.at); openPhotos(ms.map(m => window.Memory.item(m)), 0, '추억 사진'); }, onGallery: p => openGallery(p.id, 0),
   onNear: p => { try { navigator.vibrate && navigator.vibrate([60, 40, 60]); } catch (e) {} toast(`${p.name} 도장을 찍을 수 있어요`, { action: '찍기', onAction: () => { showTab('map'); mapS.focus(p.id); } });
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification('랜드마크', { body: `${p.name} 근처예요. 도장을 찍어 보세요`, tag: 'near' }); } catch (e) {} } } });
@@ -29,7 +33,7 @@ const ICON = mapS.ICON, fmt = mapS.fmt;
 
 /* ---------- 탭 ---------- */
 const screens = { map: $('#scrMap'), dogam: $('#scrDogam'), guide: $('#scrGuide'), me: $('#scrMe') };
-function showTab(name) { Object.entries(screens).forEach(([k, el]) => el.hidden = k !== name); if (name !== 'map' && mapS) mapS.closeSheet(); /* 다른 탭으로 가면 명소 시트는 닫는다 */
+function showTab(name) { T('tab', name); Object.entries(screens).forEach(([k, el]) => el.hidden = k !== name); if (name !== 'map' && mapS) mapS.closeSheet(); /* 다른 탭으로 가면 명소 시트는 닫는다 */
   document.querySelectorAll('nav.tabs button').forEach(b => { if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (name === 'dogam') renderDogam(); if (name === 'guide') renderGuide(); if (name === 'me') renderMe(); if (name === 'map') mapS.resize(); }
 document.querySelectorAll('nav.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -178,7 +182,7 @@ const LOGINS = { email: { name: '이메일', cls: 'ghost' }, google: { name: '�
 function loginName(p) { const k = String(p || '').replace('custom:', ''); return (LOGINS[k] && LOGINS[k].name) || '로그인'; }
 function pickLogin() {
   const list = ((window.APP_CONFIG || {}).logins || ['google']).filter(k => LOGINS[k] && k !== 'email');
-  const start = async k => { toast(`${LOGINS[k].name} 로그인 화면으로 이동해요`); try { const r = await window.Cloud.signIn(LOGINS[k].id || k); if (r && r.error) toast('로그인을 시작하지 못했어요'); } catch (e) { toast('로그인을 시작하지 못했어요'); } };
+  const start = async k => { T('login_start', LOGINS[k].id || k); toast(`${LOGINS[k].name} 로그인 화면으로 이동해요`); try { const r = await window.Cloud.signIn(LOGINS[k].id || k); if (r && r.error) toast('로그인을 시작하지 못했어요'); } catch (e) { toast('로그인을 시작하지 못했어요'); } };
   const el = document.createElement('div'); el.className = 'login loginpick';
   el.innerHTML = `<div class="box"><h2>로그인</h2><p>기록을 서버에 보관해요. 폰을 바꿔도 남아요.</p>${list.map(k => `<button class="btn ${LOGINS[k].cls}" type="button" data-k="${k}">${LOGINS[k].name}로 계속하기</button>`).join('')}<button class="btn ghost" id="no" type="button">나중에</button>${DEV ? '<button class="emlink" id="em" type="button">이메일로 로그인</button>' : ''}</div>`;
   document.getElementById('app').appendChild(el);
@@ -234,8 +238,8 @@ async function startStamp(place, pos, start) {
   if (!(await requireLogin())) return;
   if (!noDialog || !start) { toast('이제 도장을 꾹 눌러 주세요'); return; } /* 도장 화면은 도장을 누르고 있을 때만 뜬다 (빈 화면을 눌러 먹이 번지는 일이 없게) */
   window.StampScreen.open({ place, toast, start,
-    check: () => store.check(place.id, pos),
-    commit: () => store.stamp(place.id, pos),
+    check: () => { const r = store.check(place.id, pos); if (r && r.ok === false) T('stamp_fail', String(r.reason || '').replace(/[0-9,.]+\s*(m|km)/g, '').replace(/[()]/g, '').trim().slice(0, 40)); return r; },
+    commit: async () => { const r = await store.stamp(place.id, pos); if (r && r.ok) { T('stamp_ok', place.id); T('stamp_cat', place.cat); } else if (r && !r.already) T('stamp_fail', String(r.reason || '').replace(/[0-9,.]+\s*(m|km)/g, '').replace(/[()]/g, '').trim().slice(0, 40)); return r; },
     onDone: () => { mapS.refresh(); if (detailId === place.id) openDetail(place.id); /* 뒤에 있던 명소 화면·시트를 찍힌 모습으로 바꿔 둔다 */ Nudge.promote(); scheduleEvening(); const st = mapS.regionStats()[place.rg]; if (st && st.total > 1 && st.done === st.total) setTimeout(() => toast(`${place.rgName} 전부 모았어요! 지도에 색이 칠해졌어요`), 600); },
     onDogam: async () => { showTab('dogam'); openDetail(place.id); await awardBadges(); await askNotify(); },
     onPhoto: () => { openDetail(place.id); setTimeout(pickPhoto, 150, place.id); },
@@ -673,7 +677,7 @@ $('#gdUpBtn').onclick = async () => { if (!(await requireLogin({ name: true })))
   document.getElementById('app').appendChild(el); el.onclick = e => { if (e.target === el) el.remove(); }; el.querySelector('#pkNo').onclick = () => el.remove();
   el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const t = mine.find(x => x.id === b.dataset.t); el.remove(); if (t) shareTrip(t); }); };
 document.querySelectorAll('[data-gt]').forEach(b => b.onclick = () => { G.tab = b.dataset.gt; G.region = ''; G.mineKind = ''; renderGuide(); });
-function openGuide(id) {
+function openGuide(id) { T('guide_open', String(id).startsWith('op-') ? 'op' : 'user');
   const g = window.Guides.byId(id); if (!g) return; const stamps = allSeen(), av = window.Guides.avg(g);
   const el = document.createElement('section'); el.className = 'detail open gdetail'; el.setAttribute('aria-hidden', 'false');
   el.innerHTML = `<div class="hero gdhero"><button class="back" type="button" aria-label="뒤로"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><div class="gdhero-in"><h2>${esc(g.title)}</h2><p>${esc(g.author)} · ${g.region} · ${g.stops.length}곳${g.hours ? ` · ${hoursLabel(g.hours)}` : ''}${g.transport ? ` · ${esc(g.transport)}` : ''}</p><p class="gr">${av ? `<span class="st">${window.Guides.stars(av)}</span> ${av.toFixed(1)} (${g.ratings.length})` : '아직 평가 없음'}${g.completions ? ` · ${g.completions}명 다녀옴` : ''} · 👍 ${g.likes}</p></div></div>
@@ -707,7 +711,7 @@ function openTripEdit(t, opts) {
     onSaved: () => { if (!screens.dogam.hidden) renderDogam(); },
     onPublish: (tt, d) => { const g = window.TripEditor.toGuide(tt, d, allSeen()); if (!g.stops.length) { toast('다녀온 곳이 있어야 가이드로 올릴 수 있어요'); return; } const u = store.getUser() || { nickname: '여행자' }; const sidos = [...new Set(g.stops.map(s => byId(s.id).sido))];
       const dirty = [g.title, g.tip, ...g.stops.map(s => s.note), ...g.legs.map(l => l.text)].some(x => window.Store.Safety.clean(x) === null); if (dirty) { toast('쓸 수 없는 말이 들어 있어요. 고쳐 주세요'); openTripEdit(tt, { focusPublish: true }); return; }
-      const pub = window.Guides.publish({ ...g, id: tt.pubId, author: u.nickname, region: sidos.join('·'), userId: (store.getUser() || {}).id }); Trips.update(tt.id, { pubId: pub.id }); toast(pubWord(tt.pubId ? '가이드를 고쳐 올렸어요' : '가이드로 올렸어요', '가이드를')); showTab('guide'); G.tab = 'mine'; G.mineKind = 'mine'; renderGuide(); } }, opts);
+      T('guide_publish', ''); const pub = window.Guides.publish({ ...g, id: tt.pubId, author: u.nickname, region: sidos.join('·'), userId: (store.getUser() || {}).id }); Trips.update(tt.id, { pubId: pub.id }); toast(pubWord(tt.pubId ? '가이드를 고쳐 올렸어요' : '가이드로 올렸어요', '가이드를')); showTab('guide'); G.tab = 'mine'; G.mineKind = 'mine'; renderGuide(); } }, opts);
 }
 const shareTrip = t => openTripEdit(t, { focusPublish: true });
 /* 완주 후 별점 */
@@ -724,7 +728,7 @@ function rateGuide(gid) { return new Promise(res => {
 /* ---------- 상세 ---------- */
 let detailId = null, photoSort = 'likes';
 function openDetail(id) {
-  detailId = id; const p = byId(id), s = allSeen()[id], photos = store.photosOf(id), cover = store.coverOf(id), pos = mapS.pos(), d = pos ? window.Store.dist(pos, p) : null;
+  if (detailId !== id) T('place', id); detailId = id; const p = byId(id), s = allSeen()[id], photos = store.photosOf(id), cover = store.coverOf(id), pos = mapS.pos(), d = pos ? window.Store.dist(pos, p) : null;
   const uid = (store.getUser() || {}).id; const isMine = ph => ph.userId === uid;
   const sorted = (photoSort === 'new' ? [...photos].sort((x, y) => y.createdAt.localeCompare(x.createdAt)) : [...photos]).sort((x, y) => isMine(y) - isMine(x)); /* 내 사진이 먼저 */
   const myLatest = sorted.find(isMine); const memTop = window.Memory.photosOf(id).filter(m => m.thumb).pop(); const md0 = (window.MEDIA || {})[id]; /* 대표 사진: 추천 10회 이상 1등 사진 > 기본 사진 > (기본 사진이 없는 곳만) 내 사진 */
@@ -791,7 +795,7 @@ function pickPhoto(id) {
     { const u = store.getUser(), t = kstToday(); /* 고르기 전에 먼저 알려 준다: 한 명소에 하루 한 장 */
       if (u && store.photosOf(id).some(x => x.userId === u.id && window.Store.kstDate(x.createdAt) === t)) { toast('이 명소에는 오늘 이미 사진을 올렸어요. 내일 또 올려 주세요'); return; } }
     const dataUrl = await window.PhotoEditor.run({ place: p, maxEdge: cfg.photoMaxEdge, date: kstToday().replaceAll('-', '.'), toast }); if (!dataUrl) { await awardBadges(); await askNotify(); return; }
-    toast('올리는 중…'); let r; try { r = await store.addPhoto(id, dataUrl, mapS.pos()); } catch (e) { toast('저장 공간이 부족하거나 사진을 저장할 수 없어요'); return; } if (!r.ok) { toast(r.reason); return; } toast(pubWord('사진을 올렸어요', '사진을')); openDetail(id); mapS.refresh(); await awardBadges(); })();
+    toast('올리는 중…'); let r; try { r = await store.addPhoto(id, dataUrl, mapS.pos()); } catch (e) { T('photo_fail', 'storage'); toast('저장 공간이 부족하거나 사진을 저장할 수 없어요'); return; } T(r.ok ? 'photo_ok' : 'photo_fail', r.ok ? '' : String(r.reason || '').slice(0, 40)); if (!r.ok) { toast(r.reason); return; } toast(pubWord('사진을 올렸어요', '사진을')); openDetail(id); mapS.refresh(); await awardBadges(); })();
 }
 function shrink(file, maxEdge) { return new Promise((res, rej) => { const img = new Image(); const url = URL.createObjectURL(file); img.onload = () => { const s = Math.min(1, maxEdge / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.84)); }; img.onerror = rej; img.src = url; }); }
 

@@ -161,7 +161,7 @@ function drawGeo() {
 const dirty = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = null; renderOverlay(); }); };
 
 function onTap(e) { if (movedFlag) return; const it = e.currentTarget._item; if (!it) return;
-  if (it.type === 'pin') { select(it.ms[0].id); return; }
+  if (it.type === 'pin') { try { if (localStorage.getItem('lm-dev') !== 'true' && window.Cloud && window.Cloud.track) window.Cloud.track('place', it.ms[0].id); } catch (e) {} select(it.ms[0].id); return; }
   const b = new maplibregl.LngLatBounds(); it.ms.forEach(p => b.extend([p.lng, p.lat]));
   if (it.ms.length === 1) { map.flyTo({ center: [it.ms[0].lng, it.ms[0].lat], zoom: 14 }); return; }
   const one = it.parts && it.parts.length === 1 && String(it.key).startsWith('g:'); if (one) S.openG = it.key; /* 한 시·군·구 묶음: 안의 명소가 한 화면에 다 보이게 맞추고 하나씩 펼친다 */
