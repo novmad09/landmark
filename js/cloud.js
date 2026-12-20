@@ -66,7 +66,11 @@
         if (r.error && /name_(taken|reserved)/.test(r.error.message || '')) { /* 서버가 거절: 이미 다른 사람이 쓰는 이름. 서버에 있는 내 이름으로 돌리고, 다음에 올릴 때 다시 정하게 한다 */
           const { data } = await sb.from('profiles').select('nickname').eq('id', uid()).maybeSingle(); const nn = data && data.nickname && data.nickname !== '여행자' ? data.nickname : u.nickname + ' ' + Math.floor(100 + Math.random() * 900);
           set('lm-user', { ...u, nickname: nn }); if (storeRef) storeRef.user = { ...u, nickname: nn }; set('lm-named', false); changed = true; document.dispatchEvent(new CustomEvent('cloud-name-taken')); } }
-      else if (storeRef && storeRef.signIn && !storeRef.user) { /* 새 폰·다시 설치: 서버에 있던 이름을 그대로 쓴다 (기본 이름이면 첫 도장 때 새로 짓는다) */
+      { /* 캐릭터: 바꿨으면 서버에 올리고, 새 폰이면 서버 것을 받는다 */ const av = get('lm-avatar', ''), done = get('lm-avatar-synced', null);
+        if (av && av !== done) { const r = await sb.from('profiles').update({ avatar: av }).eq('id', uid()); if (!r.error) set('lm-avatar-synced', av); }
+        else if (!av && done === null) { const { data, error } = await sb.from('profiles').select('avatar').eq('id', uid()).maybeSingle(); if (!error) { if (data && data.avatar) { set('lm-avatar', data.avatar); changed = true; } set('lm-avatar-synced', (data && data.avatar) || ''); } }
+        else if (!av && done) { const r = await sb.from('profiles').update({ avatar: null }).eq('id', uid()); if (!r.error) set('lm-avatar-synced', ''); } }
+      if (u && u.nickname) {} else if (storeRef && storeRef.signIn && !storeRef.user) { /* 새 폰·다시 설치: 서버에 있던 이름을 그대로 쓴다 (기본 이름이면 첫 도장 때 새로 짓는다) */
         const { data } = await sb.from('profiles').select('nickname').eq('id', uid()).maybeSingle(); if (data && data.nickname && data.nickname !== '여행자') { await storeRef.signIn(data.nickname); changed = true; } } }
   } catch (e) { console.warn('[cloud] sync', e && e.message); } finally { syncing = false; }
     if (changed) document.dispatchEvent(new CustomEvent('cloud-sync')); return changed; }
@@ -74,12 +78,12 @@
      사진·가이드는 폰에 먼저 저장하고, 로그인돼 있으면 서버에도 올린다(로그인 전 것은 로그인할 때 올라간다).
      다른 사람이 올린 것은 로그인 없이도 볼 수 있다. 추천은 로그인해야 서버에 반영된다. */
   let rphotos = [], rguides = [], pLikes = new Set(), gLikes = new Set();
-  const mapPhoto = r => ({ id: 'r' + r.id, rid: r.id, remote: true, placeId: r.place_id, userId: r.user_id, nickname: r.nickname || '여행자', url: r.url, likes: r.like_count, createdAt: r.created_at, rpath: r.path });
-  const mapGuide = r => ({ ...(r.data || {}), id: r.id, remote: true, userId: r.user_id, author: r.nickname || '여행자', title: r.title, likes: r.like_count, completions: (r.data && r.data.completions) || r.completions || 0, ratings: (r.data && r.data.ratings) || [], createdAt: r.created_at, mine: r.user_id === uid() });
+  const mapPhoto = r => ({ id: 'r' + r.id, rid: r.id, remote: true, placeId: r.place_id, userId: r.user_id, nickname: r.nickname || '여행자', avatar: r.avatar || '', url: r.url, likes: r.like_count, createdAt: r.created_at, rpath: r.path });
+  const mapGuide = r => ({ ...(r.data || {}), id: r.id, remote: true, userId: r.user_id, author: r.nickname || '여행자', avatar: r.avatar || '', title: r.title, likes: r.like_count, completions: (r.data && r.data.completions) || r.completions || 0, ratings: (r.data && r.data.ratings) || [], createdAt: r.created_at, mine: r.user_id === uid() });
   async function pull() { if (!sb) return; try {
     const [ph, gd] = await Promise.all([
-      sb.from('photos').select('id,place_id,user_id,nickname,url,path,like_count,created_at').order('like_count', { ascending: false }).order('created_at', { ascending: false }).limit(3000),
-      sb.from('guides').select('id,user_id,nickname,title,data,like_count,completions,created_at').order('like_count', { ascending: false }).limit(1000)]);
+      sb.from('photos').select('id,place_id,user_id,nickname,avatar,url,path,like_count,created_at').order('like_count', { ascending: false }).order('created_at', { ascending: false }).limit(3000),
+      sb.from('guides').select('id,user_id,nickname,avatar,title,data,like_count,completions,created_at').order('like_count', { ascending: false }).limit(1000)]);
     if (!ph.error) rphotos = (ph.data || []).map(mapPhoto); if (!gd.error) rguides = (gd.data || []).map(mapGuide);
     if (!ph.error && uid() && storeRef && storeRef.dropRemoved && (ph.data || []).length < 3000) { try { await storeRef.dropRemoved(new Set(rphotos.map(x => x.rid))); } catch (e) {} }
     if (uid()) { const [a, b] = await Promise.all([sb.from('photo_likes').select('photo_id').eq('user_id', uid()), sb.from('guide_likes').select('guide_id').eq('user_id', uid())]);
@@ -93,7 +97,7 @@
     const blob = await shrink(ph.url); if (!blob) return false; const path = `${uid()}/${ph.placeId}/${Date.now()}.jpg`;
     const up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' }); if (up.error) throw up.error;
     const pub = sb.storage.from('photos').getPublicUrl(path).data.publicUrl;
-    const { data, error } = await sb.from('photos').insert({ place_id: ph.placeId, user_id: uid(), nickname: String(ph.nickname || '여행자').slice(0, 20), path, url: pub, created_at: ph.createdAt }).select('id,place_id,user_id,nickname,url,path,like_count,created_at').single();
+    const { data, error } = await sb.from('photos').insert({ place_id: ph.placeId, user_id: uid(), nickname: String(ph.nickname || '여행자').slice(0, 20), path, url: pub, created_at: ph.createdAt }).select('id,place_id,user_id,nickname,avatar,url,path,like_count,created_at').single();
     if (error) { try { await sb.storage.from('photos').remove([path]); } catch (e) {} if (error.code === '23505') { ph.rid = -1; if (storeRef && storeRef.savePhoto) await storeRef.savePhoto(ph); return false; } /* 그날 그 명소에는 이미 올렸다 */ throw error; }
     ph.rid = data.id; ph.rpath = path; if (storeRef && storeRef.savePhoto) await storeRef.savePhoto(ph); rphotos.unshift(mapPhoto(data)); return true; }
   const guideId = g => g.rid || `${uid().slice(0, 8)}-${g.id}`;
@@ -120,6 +124,7 @@
     async guideRemoved(g) { if (!sb || !uid() || !g || !g.rid) return; try { await sb.from('guides').delete().eq('id', g.rid).eq('user_id', uid()); rguides = rguides.filter(x => x.id !== g.rid); document.dispatchEvent(new CustomEvent('cloud-data')); } catch (e) {} },
     pull,
     /* 내가 보낸 명소 제안이 어떻게 됐는지 */
+    async myFeedback() { if (!sb) return null; try { const { data, error } = await sb.rpc('my_feedback', { p_device: device() }); return error ? null : (data || []); } catch (e) { return null; } },
     async mySuggestions() { if (!sb) return []; try { const { data, error } = await sb.rpc('my_suggestions', { p_device: device() }); return error ? [] : (data || []); } catch (e) { return []; } },
   };
   /* 하루에 한 번, '오늘 앱을 연 기기'로만 기록한다 (무엇을 했는지는 보내지 않는다) */
