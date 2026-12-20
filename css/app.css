@@ -887,3 +887,8 @@ div.pk{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radiu
 .zgrid button{border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:10px 0 8px;font-size:13px;color:var(--ink-soft);display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
 .zgrid button span{font-size:30px;line-height:1.2}
 .zgrid button[aria-pressed=true]{border-color:var(--brand);color:var(--brand);font-weight:700;background:color-mix(in srgb,var(--brand) 8%,var(--card))}
+
+/* 명소 상세(목록에서 연 화면)를 지도 시트와 같은 모양으로: 도장은 가운데, 방문 기록은 그 아래, 정보 알약은 흰 바탕 */
+.detail .sealrow{flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center}
+.detail .sealrow .visit{flex:none;width:100%;text-align:center}
+.detail .meta>span:not(.set){background:var(--card)}
