@@ -110,7 +110,7 @@ async function load() {
 const userById = id => S.users.find(u => u.id === id);
 const uLink = (id, name) => id && userById(id) ? `<button class="link" data-act="user" data-id="${id}">${esc(name || userById(id).nickname)}</button>` : esc(name || '알 수 없음');
 
-function render() { const w = S.stats.wait || {}, cnt = { reports: w.reports, suggestions: w.suggestions, fixes: w.fixes };
+function render() { const w = S.stats.wait || {}, cnt = { reports: w.reports, suggestions: w.suggestions, fixes: w.fixes, feedback: ((S.lists || {}).feedback || []).filter(r => (r.status || 'new') === 'new').length };
   root.innerHTML = `<div class="app"><aside class="side"><div class="brand"><div class="seal">랜</div><span>랜드마크 관리</span></div>
     ${VIEWS.map(([k, t], i) => `${i === 1 ? '<div class="sep">받은 것</div>' : i === 5 ? '<div class="sep">살펴보기</div>' : ''}<button class="nav" data-act="nav" data-id="${k}" aria-current="${S.view === k}">${t}${cnt[k] ? `<i>${cnt[k]}</i>` : ''}</button>`).join('')}
     <div class="who">${esc(me.email)}<br><button class="btn s" data-act="out">로그아웃</button></div></aside>
@@ -152,8 +152,14 @@ function fixes() { const v = S.lists.fixes.filter(r => S.showDone || r.status ==
     ${r.lat != null ? `<p><a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" rel="noopener">보낸 위치 (${Number(r.lat).toFixed(5)}, ${Number(r.lng).toFixed(5)})</a>${r.accuracy ? ` · 오차 ${Math.round(r.accuracy)}m` : ''}${p ? ` · 지금 좌표 (${p.lat}, ${p.lng})` : ''}</p>` : ''}
     ${r.status === 'wait' ? `<div class="acts"><button class="btn p" data-act="fx-done" data-id="${r.id}">고쳤음</button><button class="btn" data-act="fx-no" data-id="${r.id}">넣지 않음</button></div>` : ''}</div>`; }).join(''); }
 
-function feedback() { const v = S.lists.feedback; if (!v.length) return '<p class="empty">문의가 없어요.</p>';
-  return v.map(r => `<div class="item"><div class="top"><span>${r.user_id ? uLink(r.user_id) : '비로그인'} · v${esc(r.app_version || '?')}</span><span>${kst(r.created_at)}</span></div><p>${esc(r.body)}</p><div class="acts"><button class="btn s" data-act="fb-del" data-id="${r.id}">읽음 (지우기)</button></div></div>`).join(''); }
+const FBST = { new: '새 문의', read: '확인함', done: '처리함' };
+function feedback() { const all = S.lists.feedback, f = S.fbf || 'new', cnt = k => all.filter(r => (r.status || 'new') === k).length, v = f === 'all' ? all : all.filter(r => (r.status || 'new') === f);
+  const chips = `<div class="tools">${[['new', '새 문의'], ['read', '확인함'], ['done', '처리함'], ['all', '전체']].map(([k, t]) => `<button class="btn s${f === k ? ' p' : ''}" data-act="fbf" data-id="${k}">${t} ${k === 'all' ? all.length : cnt(k)}</button>`).join('')}<span class="note">문의는 지워지지 않고 모두 남아요. 답변을 저장하면 보낸 사람이 앱의 문의 화면에서 볼 수 있어요.</span></div>`;
+  if (!v.length) return chips + '<p class="empty">여기에 해당하는 문의가 없어요.</p>';
+  return chips + v.map(r => { const st = r.status || 'new'; return `<div class="item"><div class="top"><span><span class="pill ${st === 'new' ? 'r' : st === 'read' ? 'y' : 'g'}" style="margin-left:0">${FBST[st]}</span> ${r.user_id ? uLink(r.user_id) : '비로그인'} · v${esc(r.app_version || '?')}${r.replied_at ? ' · 답변함 ' + kst(r.replied_at) : ''}</span><span>${kst(r.created_at)}</span></div><p style="white-space:pre-line">${esc(r.body)}</p>
+    <textarea id="fbr-${r.id}" rows="2" maxlength="1000" placeholder="답변 (보낸 사람에게 보여요)" style="background:var(--bg);margin-top:8px">${esc(r.reply || '')}</textarea>
+    <input id="fbn-${r.id}" type="text" maxlength="500" value="${esc(r.note || '')}" placeholder="내 메모 (나만 봐요 · 예: 0.99에 반영)" style="margin-top:6px;width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:inherit;font-size:13px">
+    <div class="acts"><button class="btn s p" data-act="fb-save" data-id="${r.id}">답변·메모 저장</button>${st !== 'read' ? `<button class="btn s" data-act="fb-st" data-id="${r.id}" data-type="read">확인함</button>` : ''}${st !== 'done' ? `<button class="btn s" data-act="fb-st" data-id="${r.id}" data-type="done">처리함</button>` : ''}${st !== 'new' ? `<button class="btn s" data-act="fb-st" data-id="${r.id}" data-type="new">새 문의로 되돌리기</button>` : ''}</div></div>`; }).join(''); }
 
 const PROV = { google: '구글', kakao: '카카오', apple: '애플', naver: '네이버', email: '이메일' }, provName = p => PROV[String(p).replace(/^custom:/, '')] || String(p);
 const isDummy = u => /^dummy-.*@test\.invalid$/.test(u.email || '');
@@ -242,7 +248,7 @@ function usageSummary(days) { const a = usageAgg(days), n = k => (a[k] || {}).n 
   line.push(`도장 많이 찍힌 명소: ${utop(a.stamp_ok, 15).map(([k, v]) => `${placeName(k)} ${v}`).join(', ') || '없음'}`);
   line.push(`오류: ${utop(a.error).map(([k, v]) => `${k || '(내용 없음)'} ×${v}`).join(' / ') || '없음'}`);
   const fb = S.lists.feedback.slice(0, 30), sg = open(S.lists.suggestions).slice(0, 30), fx = open(S.lists.fixes).slice(0, 30), rp = open(S.lists.reports).slice(0, 30);
-  line.push(`\n[문의 ${S.lists.feedback.length}건 중 최근 ${fb.length}건]`); fb.forEach(x => line.push(`- (${kst(x.created_at)}${x.app_version ? ' v' + x.app_version : ''}) ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 200)}`));
+  line.push(`\n[문의 ${S.lists.feedback.length}건 중 최근 ${fb.length}건]`); fb.forEach(x => line.push(`- (${kst(x.created_at)}${x.app_version ? ' v' + x.app_version : ''} · ${FBST[x.status || 'new']}) ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 200)}${x.reply ? ' → 답변: ' + String(x.reply).replace(/\s+/g, ' ').slice(0, 100) : ''}${x.note ? ' [메모: ' + x.note + ']' : ''}`));
   line.push(`\n[처리 안 한 명소 제안 ${sg.length}건]`); sg.forEach(x => line.push(`- ${x.name || ''}: ${String(x.descr || '').replace(/\s+/g, ' ').slice(0, 120)}`));
   line.push(`\n[처리 안 한 정보 수정 제안 ${fx.length}건]`); fx.forEach(x => line.push(`- ${placeName(x.place_id)} (${x.kind || ''}): ${String(x.body || '').replace(/\s+/g, ' ').slice(0, 120)}`));
   line.push(`\n[처리 안 한 신고 ${rp.length}건]`); rp.forEach(x => line.push(`- ${x.target_type} · ${String(x.reason || '').slice(0, 80)}`));
@@ -320,7 +326,11 @@ async function act(b, e) { const a = b.dataset.act, id = b.dataset.id, upd = (t,
   else if (a === 'sg-ok') { const pid = (root.querySelector(`[data-pid="${id}"]`).value || '').trim(); if (!pid) return toast('명소 번호를 적어 주세요'); if (!L.some(p => p.id === pid) && !await ask(`앱의 명소 목록에 '${pid}'가 아직 없어요. 그래도 통과로 표시할까요?\n(명소를 넣어 배포한 뒤에 보상이 나가요)`, '통과')) return; res = await upd('suggestions', { status: 'ok', place_id: pid }); msg = '통과시켰어요'; }
   else if (a === 'sg-dup' || a === 'sg-no') res = await upd('suggestions', { status: a === 'sg-dup' ? 'dup' : 'no' });
   else if (a === 'fx-done' || a === 'fx-no') res = await upd('fixes', { status: a === 'fx-done' ? 'done' : 'no' });
-  else if (a === 'fb-del') { if (!await ask('이 문의를 지울까요?', '지우기')) return; res = await sb.from('feedback').delete().eq('id', id); }
+  else if (a === 'fbf') { S.fbf = id; render(); return; }
+  else if (a === 'fb-st') { res = await upd('feedback', { status: b.dataset.type }); msg = '상태를 바꿨어요'; }
+  else if (a === 'fb-save') { const rp = document.getElementById('fbr-' + id).value.trim().slice(0, 1000), nt = document.getElementById('fbn-' + id).value.trim().slice(0, 500), cur = S.lists.feedback.find(x => String(x.id) === String(id)) || {};
+    const v = { reply: rp || null, note: nt || null }; if ((rp || null) !== (cur.reply || null)) v.replied_at = rp ? new Date().toISOString() : null; if (rp && (cur.status || 'new') === 'new') v.status = 'read';
+    res = await upd('feedback', v); msg = rp ? '저장했어요. 보낸 사람이 앱에서 답변을 볼 수 있어요' : '저장했어요'; }
   else if (a === 'ph-strike' || a === 'ph-del') { if (!await ask(a === 'ph-strike' ? '이 사진을 지울까요?\n' + STRIKE : '이 사진을 지울까요? (경고 없이 사진만 지워요)', '삭제', true)) return; await removePhoto(id, a === 'ph-strike'); msg = '사진을 지웠어요'; }
   else if (a === 'gd-hide') res = await upd('guides', { hidden: b.dataset.type === '1' });
   else if (a === 'cf-ver') { const mn = document.getElementById('cMin').value.trim(), lt = document.getElementById('cLatest').value.trim(), nt = document.getElementById('cNote').value.trim().slice(0, 200);
