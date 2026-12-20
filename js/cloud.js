@@ -158,6 +158,8 @@
     try { const { error } = await sb.rpc('log_events', { p_events: ks.map(k => { const i = k.indexOf('|'); return { n: k.slice(0, i), d: k.slice(i + 1), c: m[k] }; }) }); if (error) throw error; }
     catch (e) { const cur = tq(); ks.forEach(k => { cur[k] = Math.min((cur[k] || 0) + m[k], 200); }); set('lm-evq', cur); } finally { tBusy = false; } }
   document.addEventListener('visibilitychange', () => { if (document.hidden) trackFlush(); }); setTimeout(trackFlush, 8000);
-  window.Cloud = { on, device, send, flush, track, trackFlush, pending: () => get('lm-outbox', []).length, init, sync, uid, ...acct, ...content };
+  /* 관리 화면에서 정한 앱 설정(버전 안내·공지)을 읽는다. 못 읽으면 null */
+  async function config() { if (!sb) return null; try { const { data, error } = await sb.from('app_config').select('key,value'); if (error || !data) return null; return Object.fromEntries(data.map(r => [r.key, r.value])); } catch (e) { return null; } }
+  window.Cloud = { on, device, send, flush, track, trackFlush, config, pending: () => get('lm-outbox', []).length, init, sync, uid, ...acct, ...content };
   if (on) { setTimeout(flush, 3000); addEventListener('online', flush); }
 })();

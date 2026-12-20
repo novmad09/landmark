@@ -1028,10 +1028,20 @@ async function loginNudge() { if (!window.Cloud.ready || window.Cloud.signedIn()
     DEV = true; localStorage.setItem('lm-dev', 'true'); cfg.testMode = true; LS.set('lm-test', true); if (!screens.me.hidden) renderMe(); mapS.refresh(); toast('테스트 모드 켜짐 · 내 정보에서 끌 수 있어요'); }); }
 /* 업데이트 확인(앱만. 웹은 저절로 새 버전을 받는다). 서버의 app-version.json 에 적힌 min 보다 낮으면 화면을 막고 스토어로 보내고,
    latest 보다 낮으면 버전마다 한 번만 권한다. 인터넷이 없거나 파일을 못 읽으면 아무것도 하지 않는다(앱을 막지 않는다) */
+/* 공지: 관리 화면에서 띄운 글을 한 번만 보여 준다 (공지마다 번호가 달라 새 공지는 다시 뜬다) */
+function showNotice(nt) { if (!nt || !nt.on || !nt.id || !(nt.title || nt.body)) return; if (LS.get('lm-notice-seen', '') === String(nt.id) || document.querySelector('.login,.onb,.upd,.stampscr')) return;
+  LS.set('lm-notice-seen', String(nt.id)); T('notice_seen', String(nt.id).slice(0, 20));
+  const el = document.createElement('div'); el.className = 'login ask'; el.innerHTML = `<div class="box"><h2>${esc(String(nt.title || '알려드려요').slice(0, 40))}</h2><p style="white-space:pre-line">${esc(String(nt.body || '').slice(0, 600))}</p><button class="btn primary" type="button" id="ntOk">확인</button></div>`;
+  document.getElementById('app').appendChild(el); el.querySelector('#ntOk').onclick = () => el.remove(); }
 const verCmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0 ? -1 : 1; } return 0; };
 let updAt = 0;
-async function checkUpdate() { if (!isNative || !cfg.updateUrl || Date.now() - updAt < 600000) return; updAt = Date.now();
-  let v; try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 7000); const r = await fetch(cfg.updateUrl + '?t=' + Date.now(), { cache: 'no-store', signal: ac.signal }); clearTimeout(tm); if (!r.ok) return; v = await r.json(); } catch (e) { updAt = 0; return; }
+async function checkUpdate() { if (Date.now() - updAt < 600000) return; updAt = Date.now();
+  /* 먼저 관리 화면에서 정한 값(서버)을 읽고, 못 읽으면 예전처럼 웹의 안내 파일을 읽는다 */
+  let v = null, conf = null; try { conf = await Promise.race([window.Cloud.config(), new Promise(r => setTimeout(r, 7000, null))]); } catch (e) {}
+  if (conf && conf.notice) showNotice(conf.notice);
+  if (!isNative) return; /* 웹은 저절로 새 버전을 받는다 */
+  if (conf && conf.version && /^\d+(\.\d+)*$/.test(conf.version.min || '')) v = conf.version;
+  if (!v) { if (!cfg.updateUrl) return; try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 7000); const r = await fetch(cfg.updateUrl + '?t=' + Date.now(), { cache: 'no-store', signal: ac.signal }); clearTimeout(tm); if (!r.ok) return; v = await r.json(); } catch (e) { updAt = 0; return; } }
   if (!v || !/^\d+(\.\d+)*$/.test(v.min || '') ) return; const note = typeof v.note === 'string' ? v.note.slice(0, 200) : '';
   if (verCmp(cfg.version, v.min) < 0) { if (document.querySelector('.upd')) return; const el = document.createElement('div'); el.className = 'upd';
     el.innerHTML = `<div class="box"><div class="ic">랜</div><h2>새 버전으로 업데이트해 주세요</h2><p>${esc(note || '더 안정적으로 쓰실 수 있게 고쳤어요. 업데이트한 뒤 이어서 쓸 수 있어요. 도장과 기록은 그대로 남아요.')}</p><a class="btn primary" href="${esc(cfg.storeUrl)}" target="_blank" rel="noopener">업데이트하기</a><p class="v">지금 ${esc(cfg.version)} · 필요한 버전 ${esc(v.min)} 이상</p></div>`;
