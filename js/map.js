@@ -94,9 +94,14 @@ const pool0 = () => { const base = S.trip ? L.filter(p => S.trip.ids.includes(p.
 function items() {
   const m = mode(), r = mapEl.getBoundingClientRect(); let list = [];
   if (m === 'nat') { const g = {}; pool0().forEach(p => (g[p.sido] = g[p.sido] || []).push(p));
-    list = Object.entries(g).map(([s, ms]) => { const c = window.SIDO_CENTER[s] || [ms[0].lng, ms[0].lat]; const [x, y] = P(c[0], c[1]); return { key: 's:' + s, type: 'cl', x, y, ms, label: s, sido: s }; }); return merge(list, 58, r); }
+    S.openG = null; list = Object.entries(g).map(([s, ms]) => { const c = window.SIDO_CENTER[s] || [ms[0].lng, ms[0].lat]; const [x, y] = P(c[0], c[1]); return { key: 's:' + s, type: 'cl', x, y, ms, label: s, sido: s }; }); return merge(list, 58, r); }
   if (m === 'city') { const g = {}; pool0().forEach(p => { const k = p.sido + ' ' + p.gu; (g[k] = g[k] || []).push(p); });
-    list = Object.entries(g).map(([k, ms]) => { const lat = ms.reduce((a, p) => a + p.lat, 0) / ms.length, lng = ms.reduce((a, p) => a + p.lng, 0) / ms.length; const [x, y] = P(lng, lat); return { key: 'g:' + k, type: 'cl', x, y, ms, label: k.split(' ')[1] }; }); return merge(list, 96, r); }
+    list = Object.entries(g).map(([k, ms]) => { const lat = ms.reduce((a, p) => a + p.lat, 0) / ms.length, lng = ms.reduce((a, p) => a + p.lng, 0) / ms.length; const [x, y] = P(lng, lat); return { key: 'g:' + k, type: 'cl', x, y, ms, label: k.split(' ')[1] }; });
+    /* 시·군·구 묶음을 눌러 펼친 곳은, 명소가 멀리 흩어져 지도가 더 확대되지 않아도 하나씩 보여 준다 */
+    const open = S.openG && g[S.openG.slice(2)]; if (!open) return merge(list, 96, r);
+    const pins = open.map(p => { const [x, y] = P(p.lng, p.lat); return { key: 'p:' + p.id, type: 'pin', x, y, ms: [p] }; });
+    return merge(list.filter(i => i.key !== S.openG), 96, r).concat(merge(pins, 66, r)); }
+  S.openG = null;
   const src = pool0(); const pad = 140; // 화면 밖은 계산하지 않는다
   list = []; for (const p of src) { const [x, y] = P(p.lng, p.lat); if (x < -pad || y < -pad || x > r.width + pad || y > r.height + pad) continue; list.push({ key: 'p:' + p.id, type: 'pin', x, y, ms: [p] }); }
   const hot = list.filter(i => inRange(i.ms[0]) && !visited(i.ms[0].id)), rest = list.filter(i => !hot.includes(i)); // 지금 찍을 수 있는 곳은 묶지 않고 항상 노출
@@ -156,10 +161,11 @@ function drawGeo() {
 const dirty = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = null; renderOverlay(); }); };
 
 function onTap(e) { if (movedFlag) return; const it = e.currentTarget._item; if (!it) return;
-  if (it.type === 'pin') { select(it.ms[0].id); return; }
+  if (it.type === 'pin') { try { if (localStorage.getItem('lm-dev') !== 'true' && window.Cloud && window.Cloud.track) window.Cloud.track('place', it.ms[0].id); } catch (e) {} select(it.ms[0].id); return; }
   const b = new maplibregl.LngLatBounds(); it.ms.forEach(p => b.extend([p.lng, p.lat]));
   if (it.ms.length === 1) { map.flyTo({ center: [it.ms[0].lng, it.ms[0].lat], zoom: 14 }); return; }
-  map.fitBounds(b, { padding: 90, maxZoom: Math.max(map.getZoom() + 2, mode() === 'near' ? 16 : 12.5), duration: 700 });
+  const one = it.parts && it.parts.length === 1 && String(it.key).startsWith('g:'); if (one) S.openG = it.key; /* 한 시·군·구 묶음: 안의 명소가 한 화면에 다 보이게 맞추고 하나씩 펼친다 */
+  map.fitBounds(b, { padding: { top: 150, bottom: 110, left: 70, right: 70 }, maxZoom: one ? 14 : it.parts && it.parts[0].type === 'pin' ? 16 /* 숫자 묶음: 한 번에 다 풀리게 */ : Math.max(map.getZoom() + 2, mode() === 'near' ? 16 : 12.5), duration: 700 }); dirty();
 }
 
 /* ---------- 바텀시트 ---------- */
