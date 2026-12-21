@@ -656,6 +656,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(-
 .cta2 .btn{min-height:50px;font-size:15px}
 .grp.static{cursor:default}
 .sgpos{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;color:var(--ink-soft)}
+.sgkind{display:flex;flex-wrap:wrap;gap:6px}.sgkind .chip{font-size:14px;padding:7px 11px;min-height:40px}
 .sgphoto{display:flex;align-items:center;gap:10px}
 .sgphoto img{width:84px;height:84px;object-fit:cover;border-radius:10px}
 .login .box textarea{font:inherit;font-size:16px;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
