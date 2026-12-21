@@ -48,3 +48,8 @@ grant execute on function my_feedback(text) to anon, authenticated;
 alter table suggestions add column if not exists photo text;
 alter table suggestions drop constraint if exists suggestions_photo_len;
 alter table suggestions add constraint suggestions_photo_len check (photo is null or (char_length(photo) <= 400000 and photo like 'data:image/%'));
+
+-- 명소 제안의 종류 (앱의 분류 키 또는 shop)
+alter table suggestions add column if not exists kind text;
+alter table suggestions drop constraint if exists suggestions_kind_len;
+alter table suggestions add constraint suggestions_kind_len check (kind is null or char_length(kind) <= 20);
