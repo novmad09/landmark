@@ -943,20 +943,19 @@ async function suggestPlace(draft) {
     <input type="text" id="sgName" maxlength="40" placeholder="명소 이름 *" value="${d.name.replace(/"/g, '&quot;')}">
     <textarea id="sgDesc" rows="3" maxlength="300" placeholder="어떤 곳인가요? *">${esc(d.desc)}</textarea>
     <div class="sgpos"><span>${d.pos ? `📍 ${d.pos.from === 'map' ? '지도에서 정한 위치' : '지금 내 위치'}` : '📍 위치를 정해 주세요 *'}</span><button type="button" class="chip" id="sgMap">지도에서 찍기</button></div>
-    <div class="sgphoto">${d.photo ? `<img src="${d.photo}" alt=""><button type="button" class="chip" id="sgPhX">사진 빼기</button>` : `<label class="chip filebtn">📷 사진 넣기 (선택)<input type="file" accept="image/*" id="sgFile" hidden></label>`}</div>
+    <div class="sgphoto">${d.photo ? `<img src="${d.photo}" alt=""><button type="button" class="chip" id="sgPhX">사진 빼기</button>` : `<label class="chip filebtn">📷 이곳 사진 찍기 *<input type="file" accept="image/*" capture="environment" id="sgFile" hidden></label>`}</div>
     <label class="fixpos"><input type="checkbox" id="sgShow" ${d.showName === false ? '' : 'checked'}> 통과되면 명소에 내 이름(닉네임) 표시하기</label>
     <div class="askrow"><button class="btn ghost" type="button" id="sgNo">취소</button><button class="btn primary" type="button" id="sgGo">보내기</button></div></div>`;
   document.getElementById('app').appendChild(el);
   const readD = () => { d.name = el.querySelector('#sgName').value.trim(); d.desc = el.querySelector('#sgDesc').value.trim(); d.showName = el.querySelector('#sgShow').checked; };
   el.onclick = e => { if (e.target === el) { readD(); el.remove(); } }; el.querySelector('#sgNo').onclick = () => { SG.draft = null; el.remove(); };
   el.querySelector('#sgMap').onclick = async () => { readD(); el.remove(); showTab('map'); const pos = await mapS.pickLocation(d.pos); if (pos) d.pos = { ...pos, from: 'map' }; suggestPlace(d); };
-  const f = el.querySelector('#sgFile'); if (f) f.onchange = async e => { const file = e.target.files[0]; if (!file) return; readD(); try { d.photo = await shrink(file, 1200); } catch (err) { toast('사진을 불러오지 못했어요'); } el.remove(); suggestPlace(d); };
+  const f = el.querySelector('#sgFile'); if (f) f.onchange = async e => { const file = e.target.files[0]; if (!file) return; readD(); try { d.photo = await shrink(file, 1000); if (d.photo.length > 380000) d.photo = await shrink(file, 720); if (d.photo.length > 380000) { d.photo = null; toast('사진이 너무 커요. 다시 찍어 주세요'); } } catch (err) { toast('사진을 불러오지 못했어요'); } el.remove(); suggestPlace(d); };
   const px = el.querySelector('#sgPhX'); if (px) px.onclick = () => { readD(); d.photo = null; el.remove(); suggestPlace(d); };
   el.querySelector('#sgGo').onclick = () => { readD();
-    if (!d.name) { el.querySelector('#sgName').focus(); toast('이름을 적어 주세요'); return; } if (!d.desc) { el.querySelector('#sgDesc').focus(); toast('설명을 적어 주세요'); return; } if (!d.pos) { toast('위치를 찍어 주세요'); return; }
+    if (!d.name) { el.querySelector('#sgName').focus(); toast('이름을 적어 주세요'); return; } if (!d.desc) { el.querySelector('#sgDesc').focus(); toast('설명을 적어 주세요'); return; } if (!d.pos) { toast('위치를 찍어 주세요'); return; } if (!d.photo) { toast('이곳 사진을 한 장 찍어 주세요'); return; }
     const list = LS.get('lm-suggest', []); list.push({ name: d.name, desc: d.desc, pos: { lat: d.pos.lat, lng: d.pos.lng }, hasPhoto: !!d.photo, showName: d.showName !== false, by: (store.getUser() || {}).nickname || '', status: 'wait', at: new Date().toISOString() }); LS.set('lm-suggest', list);
-    window.Cloud.send('suggestions', { nickname: ((store.getUser() || {}).nickname || '').slice(0, 20) || null, name: d.name.slice(0, 40), descr: d.desc.slice(0, 300), lat: d.pos.lat, lng: d.pos.lng, show_name: d.showName !== false }); /* 사진은 로그인 연결 뒤에 함께 보낸다 */
-    if (d.photo) { try { localStorage.setItem('lm-suggest-photo-' + (list.length - 1), d.photo); } catch (e) {} }
+    window.Cloud.send('suggestions', { nickname: ((store.getUser() || {}).nickname || '').slice(0, 20) || null, name: d.name.slice(0, 40), descr: d.desc.slice(0, 300), lat: d.pos.lat, lng: d.pos.lng, show_name: d.showName !== false, photo: d.photo }); /* 사진은 제안과 함께 서버로 보낸다 (관리 화면에서 확인용) */ T('suggest_sent', '');
     SG.draft = null; el.remove(); toast(`'${d.name}' 제안을 받았어요. 고마워요!`); awardBadges(); };
 }
 /* 삭제한 여행 화면 */

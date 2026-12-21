@@ -43,3 +43,8 @@ create or replace function my_feedback(p_device text) returns jsonb language sql
   select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'body', f.body, 'created_at', f.created_at, 'reply', f.reply, 'replied_at', f.replied_at) order by f.created_at desc), '[]'::jsonb)
   from (select * from feedback where (char_length(coalesce(p_device, '')) >= 12 and device = p_device) or (auth.uid() is not null and user_id = auth.uid()) order by created_at desc limit 30) f $$;
 grant execute on function my_feedback(text) to anon, authenticated;
+
+-- 명소 제안에 현장 사진을 함께 받는다 (작게 줄인 사진을 글자로 담는다. 관리 화면에서만 본다)
+alter table suggestions add column if not exists photo text;
+alter table suggestions drop constraint if exists suggestions_photo_len;
+alter table suggestions add constraint suggestions_photo_len check (photo is null or (char_length(photo) <= 400000 and photo like 'data:image/%'));
